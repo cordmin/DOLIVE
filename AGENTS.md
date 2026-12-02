@@ -9,14 +9,15 @@
 
 ## 현재 운영
 
-- 방송 주소는 `https://dolive.site/`이며 DigitalOcean Droplet(인터넷에 있는 가상 서버)에서 운영한다.
+- 방송 주소는 `https://dolive.site/`이며 2026-12-02부터 Contabo 가상 서버(Cloud VPS 6, 도쿄)에서 운영한다. 2026-12-02까지는 DigitalOcean Droplet에서 운영했고 지금은 쓰지 않는다.
 - 집 PC 서버와 `dolive.duckdns.org`는 더 이상 사용하지 않는다. `scripts/start_dolive.ps1`, 서버 켜기 창, `DOLIVE.lnk`를 실행하지 않는다. 옛 Windows 파일은 과거 운영 자료이다.
-- 실제 서버 운영 방법은 `docs/linux/README.md`, 이번 전환 기록은 `docs/2026-10-14_VPS_전환.md`를 먼저 읽는다.
+- 실제 서버 운영 방법은 `docs/linux/README.md`를 먼저 읽는다. 전환 기록은 집 서버에서 옮긴 `docs/2026-10-14_VPS_전환.md`와 Contabo로 옮긴 `docs/2026-12-02_Contabo_이전.md`이다.
 - 현재 서버에서 확인한 설치 위치는 `/opt/dolive`, 운영 설정은 `/etc/dolive/dolive.env`이다. 다른 서버로 옮기면 실제 위치를 다시 확인한다.
-- 이 관리자 컴퓨터의 서버 접속은 `ssh dolive`로 확인했다. 앞으로는 화면 클릭 대신 SSH 명령으로 접속·백업·반영·확인을 진행한다. SSH 설정과 열쇠는 사용자 폴더 `.ssh`에 있고 저장소에 넣지 않는다.
+- 이 관리자 컴퓨터의 서버 접속은 `ssh root@dolive.site`(사용자 폴더의 `~/.ssh/id_ed25519` 열쇠, 비밀번호 로그인 꺼짐)로 확인했다. 앞으로는 화면 클릭 대신 SSH 명령으로 접속·백업·반영·확인을 진행한다. SSH 설정과 열쇠는 사용자 폴더 `.ssh`에 있고 저장소에 넣지 않는다.
 - 웹·통화·바깥 연결은 systemd(서버의 실행 관리 기능)로 관리한다. `sudo dolivectl health`, `doctor`, `logs`로 먼저 확인한다.
 - 프로그램 버전과 파일 검사값은 `server/linux/versions.env`에 있다. 필요 없이 판이나 설치 부품을 바꾸지 않는다.
-- 설치된 DigitalOcean App Platform 작업 지침은 Droplet 관리용이 아니다. 이 서버를 App Platform이나 컨테이너 방식으로 바꾸지 않는다.
+- 운영 서버의 방화벽은 서버의 ufw다(DigitalOcean 클라우드 방화벽을 쓰지 않는다). Contabo에는 옮겨 붙이는 IP, 제어판 경보·자원 그래프, 내려받는 스냅샷이 없다. 자세한 차이는 `docs/2026-12-02_Contabo_이전.md`를 본다.
+- 설치된 DigitalOcean App Platform 작업 지침은 옛 DigitalOcean 자원 정리용이며 운영 서버 관리용이 아니다. 이 서버를 App Platform이나 컨테이너 방식으로 바꾸지 않는다.
 
 ## 안전하게 바꾸는 순서
 
@@ -31,8 +32,8 @@
 
 ## 비밀 설정
 
-- 루트 `.env.local`의 `DIGITALOCEAN_API_KEY`는 이 컴퓨터의 관리용 키이다. 웹 화면과 VPS 실행 설정에 넣지 않는다.
-- doctl(공식 서버 관리 명령 도구)은 `DIGITALOCEAN_ACCESS_TOKEN`을 쓰므로 관리 명령을 실행할 때만 메모리에서 이름을 맞춰 전달한다. 키를 명령 인자·출력·기록에 넣지 않는다.
+- 루트 `.env.local`의 `DIGITALOCEAN_API_KEY`는 옛 DigitalOcean 자원(전원을 끈 옛 Droplet 등)을 정리할 때 쓰는 이 컴퓨터의 관리용 키이다. 지금 운영 서버(Contabo)에는 쓰지 않는다. 웹 화면과 VPS 실행 설정에 넣지 않는다.
+- doctl(DigitalOcean 공식 관리 명령 도구)은 옛 자원을 정리할 때만 쓴다. doctl은 `DIGITALOCEAN_ACCESS_TOKEN`을 쓰므로 관리 명령을 실행할 때만 메모리에서 이름을 맞춰 전달한다. 키를 명령 인자·출력·기록에 넣지 않는다.
 - `.env.local`, 통화 비밀 키, SSH 비밀 열쇠, 운영진·방 비밀번호, 실제 서버 설정은 커밋하지 않는다. 공유기 주소·기기 고유 번호 등 개인 연결 정보도 공개 문서에 넣지 않는다.
 - 서버의 `/etc/dolive/dolive.env`, 인증서, 방송·운영진 목록, 모델은 로컬의 옛 설정으로 덮어쓰지 않는다.
 

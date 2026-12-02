@@ -6,7 +6,7 @@
 
 DOLIVE는 동호회에서 음성으로 대화하고, 화면과 카메라를 공유하며 채팅하는 웹사이트입니다. 참여자는 별도 프로그램 없이 브라우저로 들어옵니다.
 
-현재 서비스는 **DigitalOcean 가상 서버에서 운영**합니다. 집 컴퓨터의 서버와 기존 DuckDNS 주소는 사용하지 않습니다. 이 저장소의 코드를 바꿔 GitHub에 올리는 것과 실제 운영 서버에 반영하는 것은 별도 작업입니다.
+현재 서비스는 **Contabo 가상 서버(도쿄)에서 운영**합니다(2026-12-02부터, 그 전에는 DigitalOcean). 집 컴퓨터의 서버와 기존 DuckDNS 주소는 사용하지 않습니다. 이 저장소의 코드를 바꿔 GitHub에 올리는 것과 실제 운영 서버에 반영하는 것은 별도 작업입니다.
 
 ## 주요 기능
 
@@ -57,7 +57,7 @@ PC 방장은 화면공유와 TTS 사이의 **REC** 버튼에서 녹화를 설정
   TCP 443                → Caddy → 웹 화면 또는 통화 연결
   TCP 7881, UDP 50000~60000       → LiveKit 통화 서버
 
-DigitalOcean 서버 안
+Contabo 서버 안
   Next.js       웹 화면·채팅·도름스 로그인·글 읽기 (127.0.0.1:3000)
   LiveKit       목소리·카메라·공유 영상 주고받기 (127.0.0.1:7880)
   Caddy         HTTPS 연결과 인증서 관리
@@ -135,7 +135,7 @@ npm --prefix apps/web run build
 
 새 작업 공간에서 웹을 만들려면 비공개 설정과 글 읽기 모델도 준비해야 합니다. 운영 서버의 비밀 설정을 공개 저장소에서 받거나 덮어쓰는 방식은 사용하지 않습니다. 현재 Next.js 안내는 `apps/web/node_modules/next/dist/docs/`에 있습니다.
 
-루트 `.env.local`의 `DIGITALOCEAN_API_KEY`는 관리자 컴퓨터에서 공식 명령 도구 doctl로 서버를 관리할 때 사용하는 값입니다. 웹 앱이나 브라우저로 보내지 않습니다. doctl은 이 파일을 자동으로 읽지 않으며 실행할 때만 `DIGITALOCEAN_ACCESS_TOKEN`으로 전달합니다. API 키와 서버 접속용 SSH 열쇠는 서로 다릅니다.
+루트 `.env.local`의 `DIGITALOCEAN_API_KEY`는 관리자 컴퓨터에서 공식 명령 도구 doctl로 옛 DigitalOcean 자원(2026-12-02까지 쓰던 서버)을 정리할 때 사용하는 값입니다. 지금 운영 서버(Contabo)에는 쓰지 않습니다. 웹 앱이나 브라우저로 보내지 않습니다. doctl은 이 파일을 자동으로 읽지 않으며 실행할 때만 `DIGITALOCEAN_ACCESS_TOKEN`으로 전달합니다. API 키와 서버 접속용 SSH 열쇠는 서로 다릅니다.
 
 ## 폴더와 문서
 
@@ -151,6 +151,7 @@ npm --prefix apps/web run build
 | `apps/web/models/supertonic` | 글 읽기 모델, GitHub에서 제외 |
 | [Linux 서버 안내](docs/linux/README.md) | 설치·운영·백업·복원·문제 해결 |
 | [가상 서버 전환 기록](docs/2026-10-14_VPS_전환.md) | 전환 내역과 DuckDNS·집 공유기 정리 순서 |
+| [Contabo 이전 기록](docs/2026-12-02_Contabo_이전.md) | 2026-12-02 DigitalOcean에서 Contabo로 옮긴 내역과 달라진 점 |
 | [정리 기록](docs/정리_기록.md) | 작업 내용과 확인 결과 |
 | [후원 안내](docs/donation/README.md) | 도름네이션 확인 기록 |
 
