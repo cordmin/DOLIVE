@@ -35,7 +35,7 @@
 
 - 루트 `.env.local`의 `DIGITALOCEAN_API_KEY`는 옛 DigitalOcean 자원(전원을 끈 옛 Droplet 등)을 정리할 때 쓰는 이 컴퓨터의 관리용 키이다. 지금 운영 서버(Contabo)에는 쓰지 않는다. 웹 화면과 VPS 실행 설정에 넣지 않는다.
 - doctl(DigitalOcean 공식 관리 명령 도구)은 옛 자원을 정리할 때만 쓴다. doctl은 `DIGITALOCEAN_ACCESS_TOKEN`을 쓰므로 관리 명령을 실행할 때만 메모리에서 이름을 맞춰 전달한다. 키를 명령 인자·출력·기록에 넣지 않는다.
-- Contabo API 자격(Client ID, Client Secret, API 사용자, API 비밀번호 네 값)은 Contabo 제어판에서 받는다. API 비밀번호는 제어판 로그인 비밀번호와 다르다. `cntb config set-credentials`가 이 관리자 컴퓨터의 `~/.cntb.yaml`(권한 600)에 저장한다. 값은 사용자가 `bash ~/.agents/skills/contabo/login.sh`로 직접 넣는다. 에이전트가 제어판 화면에서 값을 읽거나 대신 넣지 않는다. 이 파일과 네 값은 저장소, `.env.local`, 웹 화면, 서버 설정에 넣지 않는다. `cntb config view`는 저장된 비밀값을 화면에 보여 줄 수 있으니 돌리지 않고, 인증 확인은 `cntb get instances`로 한다.
+- Contabo API 자격(Client ID, Client Secret, API 사용자, API 비밀번호 네 값)은 Contabo 제어판에서 받는다. 앞의 세 값은 제어판 MY ACCOUNT → Access & Security의 API credentials 칸에 있다. API 비밀번호 칸은 따로 없고, 같은 화면 Password의 `Send link`로 받은 메일에서 정한 비밀번호를 쓴다(2026-12-02 확인: 그 전의 로그인 비밀번호로는 `invalid_grant`가 났다). 이 화면에는 Client Secret이 그대로 보이므로 에이전트가 화면 읽기 도구로 열지 않는다. `cntb config set-credentials`가 이 관리자 컴퓨터의 `~/.cntb.yaml`(권한 600)에 저장한다. 값은 사용자가 `bash ~/.agents/skills/contabo/login.sh`로 직접 넣는다. 에이전트가 제어판 화면에서 값을 읽거나 대신 넣지 않는다. 이 파일과 네 값은 저장소, `.env.local`, 웹 화면, 서버 설정에 넣지 않는다. `cntb config view`는 저장된 비밀값을 화면에 보여 줄 수 있으니 돌리지 않고, 인증 확인은 `cntb get instances`로 한다.
 - `.env.local`, 통화 비밀 키, SSH 비밀 열쇠, 운영진·방 비밀번호, 실제 서버 설정은 커밋하지 않는다. 공유기 주소·기기 고유 번호 등 개인 연결 정보도 공개 문서에 넣지 않는다.
 - 서버의 `/etc/dolive/dolive.env`, 인증서, 방송·운영진 목록, 모델은 로컬의 옛 설정으로 덮어쓰지 않는다.
 

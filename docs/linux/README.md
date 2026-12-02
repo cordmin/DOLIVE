@@ -114,7 +114,7 @@ Contabo 판매 화면은 전송량을 "Unlimited Traffic"(공정 사용 정책 �
 
 Contabo 이미지에는 cloud-init(처음 켤 때와 부팅 때 서버를 설정하는 기능)이 들어 있습니다. 부팅 때마다 `/etc/ssh/sshd_config` 본문에 `PermitRootLogin yes`를 넣고 `/etc/hosts`를 다시 씁니다. 그래서 SSH 설정은 [5번](#ssh는-열쇠로만-들어오게-하기)의 별도 파일로 고정하고 `sshd -T`로 확인하며, `/etc/hosts`에 손으로 넣은 줄은 재부팅 때 지워질 수 있다고 봅니다. `cloud-init status`가 `error`로 나오는 것은 이 부팅 설정 때문이며 정상입니다.
 
-**관리자 컴퓨터에서 `cntb`로 서버 상태 보기.** Contabo 공식 명령 도구 `cntb`로 제어판을 열지 않고 서버 상태와 스냅샷을 봅니다. 인증에는 Contabo 제어판에서 받는 네 값(Client ID, Client Secret, API 사용자, API 비밀번호)이 필요합니다. API 비밀번호는 제어판 로그인 비밀번호와 다릅니다. 네 값은 관리자 컴퓨터의 `~/.cntb.yaml`에만 저장되며 저장소나 서버에 넣지 않습니다. `cntb config view`는 저장된 비밀값을 보여 줄 수 있으니 쓰지 않습니다.
+**관리자 컴퓨터에서 `cntb`로 서버 상태 보기.** Contabo 공식 명령 도구 `cntb`로 제어판을 열지 않고 서버 상태와 스냅샷을 봅니다. 인증에는 Contabo 제어판에서 받는 네 값(Client ID, Client Secret, API 사용자, API 비밀번호)이 필요합니다. 앞의 세 값은 제어판 MY ACCOUNT → Access & Security의 API credentials 칸에 있습니다. API 비밀번호 칸은 따로 없고, 같은 화면 Password의 `Send link`로 받은 메일에서 정한 비밀번호를 씁니다(2026-12-02 확인: 그 전의 로그인 비밀번호로는 인증되지 않았습니다). 네 값은 관리자 컴퓨터의 `~/.cntb.yaml`에만 저장되며 저장소나 서버에 넣지 않습니다. `cntb config view`는 저장된 비밀값을 보여 줄 수 있으니 쓰지 않습니다.
 
 ```text
 brew install cntb
