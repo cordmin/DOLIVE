@@ -16,7 +16,8 @@
 - 이 관리자 컴퓨터의 서버 접속은 `ssh root@dolive.site`(사용자 폴더의 `~/.ssh/id_ed25519` 열쇠, 비밀번호 로그인 꺼짐)로 확인했다. 앞으로는 화면 클릭 대신 SSH 명령으로 접속·백업·반영·확인을 진행한다. SSH 설정과 열쇠는 사용자 폴더 `.ssh`에 있고 저장소에 넣지 않는다.
 - 웹·통화·바깥 연결은 systemd(서버의 실행 관리 기능)로 관리한다. `sudo dolivectl health`, `doctor`, `logs`로 먼저 확인한다.
 - 프로그램 버전과 파일 검사값은 `server/linux/versions.env`에 있다. 필요 없이 판이나 설치 부품을 바꾸지 않는다.
-- 운영 서버의 방화벽은 서버의 ufw다(DigitalOcean 클라우드 방화벽을 쓰지 않는다). Contabo에는 옮겨 붙이는 IP, 제어판 경보·자원 그래프, 내려받는 스냅샷이 없다. 자세한 차이는 `docs/2026-12-02_Contabo_이전.md`를 본다.
+- 운영 서버의 방화벽은 서버의 ufw다. Contabo에는 서버 밖에서 거르는 Contabo Firewall이 있지만 쓰지 않는다(DigitalOcean 클라우드 방화벽도 쓰지 않는다). Contabo에는 옮겨 붙이는 IP, 제어판 경보·자원 그래프, 내려받는 스냅샷이 없다. 자세한 차이는 `docs/2026-12-02_Contabo_이전.md`를 본다.
+- Contabo 자원(서버 상태, 스냅샷, 방화벽, 전원)의 조회·변경은 Contabo 공식 CLI `cntb`로 한다. 제어판 조작 안내나 `curl` 직접 호출보다 먼저 쓰고, 쓰기 전에 전역 스킬 `contabo`(`~/.agents/skills/contabo`)를 먼저 읽는다. 비용이 생기거나 되돌리기 어려운 일(`cntb create`·`cancel`·`reinstall`·`upgrade`, 스냅샷 되돌리기, 방화벽 변경, 전원 끄기·다시 켜기)은 사용자 확인을 받은 뒤 한다. 공식 문서는 `https://docs.contabo.com/llms.txt`(문서 목록), API는 `https://api.contabo.com/`이다.
 - 설치된 DigitalOcean App Platform 작업 지침은 옛 DigitalOcean 자원 정리용이며 운영 서버 관리용이 아니다. 이 서버를 App Platform이나 컨테이너 방식으로 바꾸지 않는다.
 
 ## 안전하게 바꾸는 순서
@@ -34,6 +35,7 @@
 
 - 루트 `.env.local`의 `DIGITALOCEAN_API_KEY`는 옛 DigitalOcean 자원(전원을 끈 옛 Droplet 등)을 정리할 때 쓰는 이 컴퓨터의 관리용 키이다. 지금 운영 서버(Contabo)에는 쓰지 않는다. 웹 화면과 VPS 실행 설정에 넣지 않는다.
 - doctl(DigitalOcean 공식 관리 명령 도구)은 옛 자원을 정리할 때만 쓴다. doctl은 `DIGITALOCEAN_ACCESS_TOKEN`을 쓰므로 관리 명령을 실행할 때만 메모리에서 이름을 맞춰 전달한다. 키를 명령 인자·출력·기록에 넣지 않는다.
+- Contabo API 자격(Client ID, Client Secret, API 사용자, API 비밀번호 네 값)은 Contabo 제어판에서 받는다. API 비밀번호는 제어판 로그인 비밀번호와 다르다. `cntb config set-credentials`가 이 관리자 컴퓨터의 `~/.cntb.yaml`(권한 600)에 저장한다. 값은 사용자가 `bash ~/.agents/skills/contabo/login.sh`로 직접 넣는다. 에이전트가 제어판 화면에서 값을 읽거나 대신 넣지 않는다. 이 파일과 네 값은 저장소, `.env.local`, 웹 화면, 서버 설정에 넣지 않는다. `cntb config view`는 저장된 비밀값을 화면에 보여 줄 수 있으니 돌리지 않고, 인증 확인은 `cntb get instances`로 한다.
 - `.env.local`, 통화 비밀 키, SSH 비밀 열쇠, 운영진·방 비밀번호, 실제 서버 설정은 커밋하지 않는다. 공유기 주소·기기 고유 번호 등 개인 연결 정보도 공개 문서에 넣지 않는다.
 - 서버의 `/etc/dolive/dolive.env`, 인증서, 방송·운영진 목록, 모델은 로컬의 옛 설정으로 덮어쓰지 않는다.
 

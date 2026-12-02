@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DOLIVE Linux 설치·다시 설치 (Ubuntu 24.04 LTS, x86-64 DigitalOcean Droplet 기준). root 로 실행한다.
+# DOLIVE Linux 설치·다시 설치 (Ubuntu 24.04 LTS, x86-64 가상 서버 기준). root 로 실행한다.
 #   sudo /opt/dolive/scripts/linux/dolive-install.sh
 # 몇 번을 다시 실행해도 된다. 이미 있는 비밀 설정(/etc/dolive/dolive.env), 방송 목록·운영진(server/config),
 # 모델 파일, 인증서는 덮어쓰지 않는다. 바뀐 것이 없으면 실행 중인 서버를 다시 켜지 않는다.
