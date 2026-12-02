@@ -126,6 +126,25 @@ check "정상 기동 뒤 적용 기록 (셋 모두)" dxq 'for s in livekit web c
 check "F1.json 을 받아 체크섬 확인" dxq 'cd /opt/dolive && grep F1.json server/linux/supertonic.sha256 | sed "s#voice_styles/##" | (cd apps/web/models/supertonic && sha256sum -c -)'
 check "설정 파일 권한 root:dolive 640" dxq '[ "$(stat -c "%U:%G %a" /etc/dolive/dolive.env)" = "root:dolive 640" ]'
 owner() { dx "ps -o user= -p \$(systemctl show -p MainPID --value dolive-$1)" | tr -d ' '; }
+# 연수·출석·상태 기록 (server/config). 시험용으로 지어낸 값만 쓴다. 소유자·권한은 운영 서버와 같게 만든다
+REC=/opt/dolive/server/config
+REC_A=yeonsu-attendance/00000000-0000-4000-8000-000000000001.json
+REC_B=yeonsu-attendance/00000000-0000-4000-8000-000000000002.json
+REC_FILES="yeonsu-rooms.json status-history.json status-notes.json $REC_A $REC_B"
+rec_put() { # 표시 → 네 가지 기록을 새로 만든다 (내용에 표시를 넣어 시점마다 다르게)
+  docker exec -i "$C" bash -s -- "$REC" "$1" "$REC_A" "$REC_B" <<'EOF'
+set -e; cd "$1"; m=$2
+w() { printf '%s' "$3" > "$1"; chown dolive:dolive "$1"; chmod "$2" "$1"; }
+rm -rf yeonsu-attendance; install -d -o dolive -g dolive -m 0755 yeonsu-attendance
+w yeonsu-rooms.json 644 "{\"yeonsu-00000000-0000-4000-8000-000000000001\":{\"title\":\"시험 연수 $m\",\"owner\":\"test-owner-0001\",\"endsAt\":\"2099-12-31T00:00:00Z\"}}"
+w status-history.json 644 "{\"test\":\"$m\"}"
+w status-notes.json 664 "{\"incidents\":[],\"maintenance\":[],\"test\":\"$m\"}"
+w "$3" 644 "{\"room\":\"yeonsu-00000000-0000-4000-8000-000000000001\",\"title\":\"시험 연수 $m\",\"host\":\"test-owner-0001\",\"startsAt\":\"\",\"endsAt\":\"2099-12-31T00:00:00Z\",\"people\":{}}"
+w "$4" 644 "{\"room\":\"yeonsu-00000000-0000-4000-8000-000000000002\",\"title\":\"시험 연수 $m\",\"host\":\"test-owner-0002\",\"startsAt\":\"\",\"endsAt\":\"2099-12-31T00:00:00Z\",\"people\":{}}"
+EOF
+}
+# 이름·소유자·권한·내용과 출석 폴더의 파일 목록
+rec_meta() { dx "cd $REC && stat -c '%n %U:%G %a' $REC_FILES yeonsu-attendance && sha256sum $REC_FILES && ls -A yeonsu-attendance" 2>&1; }
 check "LiveKit·웹은 dolive 계정" [ "$(owner livekit) $(owner web)" = "dolive dolive" ]
 check "Caddy 는 root·dolive 아닌 임시 계정" bash -c 'u=$1; [ -n "$u" ] && [ "$u" != root ] && [ "$u" != dolive ]' _ "$(owner caddy)"
 check "Caddy 는 내부 시험 인증서 사용 (외부 ACME 안 씀)" dxq '! journalctl -u dolive-caddy --no-pager | grep -q "acme-v02\|acme-staging\|zerossl"'
@@ -266,6 +285,32 @@ dxq "dolivectl restore '$B1'"
 check "복원 뒤 rooms.txt 소유자 dolive" dxq '[ "$(stat -c %U /opt/dolive/server/config/rooms.txt)" = dolive ]'
 check "복원 뒤 인증서 그대로 (새로 받지 않음)" same "$CERT" "$(certs)"
 check "복원 뒤 정상" dxq 'dolivectl health'
+# 연수·출석·상태 기록: 웹을 끄고(상태 기록을 1분마다 다시 쓰므로) 백업 → 바꾸기 → 복원
+dxq 'dolivectl stop'
+rec_put 첫시점
+REC1=$(rec_meta)
+# 웹이 쓰는 중인 임시 파일은 백업에 넣지 않는다
+dx "echo '{}' > $REC/$REC_A.4242.tmp"
+B4=$(dx 'dolivectl backup' | sed -n 's/.*백업: //p' | tail -n 1)
+dx "rm -f $REC/$REC_A.4242.tmp"
+check "백업에 연수·출석·상태 기록" dxq "tar -tzf '$B4' > /tmp/b4.list && for n in yeonsu-rooms.json status-history.json status-notes.json $REC_A $REC_B; do grep -qx \"dolive/config/\$n\" /tmp/b4.list || exit 1; done"
+check "백업에 출석 임시 파일(*.tmp)은 없음" dxq "! grep -q '\.tmp$' /tmp/b4.list"
+dx 'rm -f /tmp/b4.list'
+# 내용·소유자·권한을 바꾸고, 메모는 지우고, 백업 뒤 생긴 출석 파일을 더한다
+rec_put 둘째시점
+dx "cd $REC && rm -f status-notes.json && chown root:root yeonsu-rooms.json && chmod 600 status-history.json && echo '{}' > yeonsu-attendance/00000000-0000-4000-8000-000000000003.json"
+check "새 꼴 백업 restore (--no-start)" dxq "dolivectl restore '$B4' --no-start"
+check "연수·출석·상태 기록이 백업 시점 내용·소유자·권한으로 돌아옴" same "$REC1" "$(rec_meta)"
+check "백업 뒤 생긴 출석 파일은 복원 뒤 남지 않음" dxq "[ ! -e $REC/yeonsu-attendance/00000000-0000-4000-8000-000000000003.json ]"
+check "복원 뒤 웹 실행 계정이 네 가지를 다시 쓸 수 있음" dxq "cd $REC && for f in yeonsu-rooms.json status-history.json status-notes.json yeonsu-attendance $REC_A; do runuser -u dolive -- test -w \$f || exit 1; done"
+# 이 수정 전 꼴의 백업(네 가지가 없음)을 복원해도 서버의 기록을 지우지 않는다
+dx "set -e; rm -rf /tmp/oldbk; mkdir /tmp/oldbk; tar -xzf '$B4' -C /tmp/oldbk; cd /tmp/oldbk/dolive/config; rm -rf yeonsu-rooms.json yeonsu-attendance status-history.json status-notes.json; tar -czf /root/old-style-backup.tar.gz -C /tmp/oldbk dolive; chmod 600 /root/old-style-backup.tar.gz; rm -rf /tmp/oldbk"
+rec_put 셋째시점
+REC3=$(rec_meta)
+check "옛 꼴 백업 restore (--no-start)" dxq "dolivectl restore /root/old-style-backup.tar.gz --no-start"
+check "옛 꼴 백업을 복원해도 서버의 연수·출석·상태 기록 그대로" same "$REC3" "$(rec_meta)"
+dx 'rm -f /root/old-style-backup.tar.gz'
+check "기록 복원 시험 뒤 다시 켜기" dxq 'dolivectl start && dolivectl health --wait 90'
 # 이미 있는 다른 사람 폴더: 소유자·권한·다른 파일을 바꾸지 않는다
 dx 'install -d -o tunnel -g tunnel -m 0755 /srv/bk && echo 보존 > /srv/bk/keep.txt && chown tunnel:tunnel /srv/bk/keep.txt'
 BK_META=$(dx 'stat -c "%U:%G %a" /srv/bk; sha256sum /srv/bk/keep.txt; stat -c "%U:%G %a" /srv/bk/keep.txt')
@@ -284,11 +329,15 @@ check "실패한 백업은 파일을 남기지 않음" [ "$(dx 'ls -A /srv/tiny'
 dxq 'umount /srv/tiny'
 
 log "9. 새 서버로 옮기기: 모델 준비 → 복원(켜지 않음) → 새 IP → 켜기"
+dxq 'systemctl stop dolive-web' # 상태 기록을 다시 쓰지 않게 백업하는 동안만 웹을 끈다
+rec_put 옮기기
+REC_M=$(rec_meta)
 MOVE=$(dx 'dolivectl backup /root/move' | sed -n 's/.*백업: //p' | tail -n 1)
+dxq 'systemctl start dolive-web'
 STATE_M=$(hash_state | grep -v 'models/supertonic')
 ENV_M=$(file_hash /etc/dolive/dolive.env)
 # 같은 컨테이너를 "새 서버"로 만든다: 끄고, 설정·방송 목록·운영진·인증서·적용 기록과 이전 IP 를 지우고, 모델 파일 하나를 지운다
-dx "dolivectl stop >/dev/null; rm -rf /etc/dolive /var/lib/private/dolive-caddy /var/lib/dolive-caddy /var/lib/dolive-applied /var/backups/dolive /opt/dolive/server/config/rooms.txt /opt/dolive/server/config/staff.txt /opt/dolive/apps/web/models/supertonic/F2.json; ip addr del $IP3/32 dev eth0; ip addr add $IP4/32 dev eth0"
+dx "dolivectl stop >/dev/null; rm -rf /etc/dolive /var/lib/private/dolive-caddy /var/lib/dolive-caddy /var/lib/dolive-applied /var/backups/dolive /opt/dolive/server/config/rooms.txt /opt/dolive/server/config/staff.txt $REC/yeonsu-rooms.json $REC/yeonsu-attendance $REC/status-history.json $REC/status-notes.json /opt/dolive/apps/web/models/supertonic/F2.json; ip addr del $IP3/32 dev eth0; ip addr add $IP4/32 dev eth0"
 EXTRA_IPS="$IP4"
 if dx "/opt/dolive/scripts/linux/dolive-install.sh --no-start --domain $DOMAIN --public-ip $IP4" >/dev/null; then pass "새 서버 설치 (--no-start, 모델 받기 포함)"; else fail "새 서버 설치 (--no-start)"; fi
 check "설치 뒤 서비스는 켜지지 않음" none_active
@@ -300,6 +349,7 @@ check "restore --no-start 뒤 서비스는 꺼진 채" none_active
 check "옛 IP 를 되살리면 새 서버 IP 로 고치라고 알림" grep -q "새 서버로 옮겼다면" <<< "$RESTORE"
 check "설정·방송 목록·운영진·인증서 되살아남" same "$STATE_M" "$(hash_state | grep -v 'models/supertonic')"
 check "되살린 설정 파일은 백업과 같음 (옛 IP)" same "$ENV_M" "$(file_hash /etc/dolive/dolive.env)"
+check "연수·출석·상태 기록도 따라옴 (내용·소유자·권한)" same "$REC_M" "$(rec_meta)"
 dx "sed -i 's/^DOLIVE_PUBLIC_IP=.*/DOLIVE_PUBLIC_IP=$IP4/' /etc/dolive/dolive.env"
 PUB=$IP4; set_net # DNS A 레코드를 새 IP 로 바꾼 것과 같다
 check "새 IP 로 켜기 (dolivectl start)" dxq 'dolivectl start'
