@@ -1,6 +1,6 @@
-# DOLIVE Linux 서버 설치와 운영 안내 (DigitalOcean)
+# DOLIVE Linux 서버 설치와 운영 안내 (Contabo)
 
-이 안내는 DOLIVE를 **DigitalOcean Droplet(빌려 쓰는 인터넷 서버) 한 대**에서 운영하는 방법입니다. 현재 서비스 주소는 `https://dolive.site/`입니다. 기능과 관리자 권한은 [첫 화면 안내](../../README.md), 집 서버와 옛 주소 정리는 [전환 기록](../2026-10-14_VPS_전환.md)을 따릅니다. 아래 주소와 IP 예시는 실제 서버 값으로 바꿉니다.
+이 안내는 DOLIVE를 **빌려 쓰는 인터넷 서버(VPS) 한 대**에서 운영하는 방법입니다. 현재 운영 서버는 **Contabo Cloud VPS 6(도쿄)**이고 서비스 주소는 `https://dolive.site/`입니다. 2026-12-02까지는 DigitalOcean Droplet에서 운영했고 지금은 쓰지 않습니다. 기능과 관리자 권한은 [첫 화면 안내](../../README.md), 집 서버와 옛 주소 정리는 [전환 기록](../2026-10-14_VPS_전환.md), DigitalOcean에서 Contabo로 옮긴 내역은 [Contabo 이전 기록](../2026-12-02_Contabo_이전.md)을 따릅니다. 아래 주소와 IP 예시는 실제 서버 값으로 바꿉니다.
 
 서버에 접속해 명령을 입력하는 일이 조금 있습니다. 명령은 회색 상자 안의 글을 그대로 복사해 붙여 넣으면 되고, `live.example.com`, `203.0.113.10`처럼 예시로 적은 값만 본인 값으로 바꿉니다.
 
@@ -8,7 +8,7 @@
 
 - [1. 전체 구조](#1-전체-구조)
 - [2. 준비할 것과 비용](#2-준비할-것과-비용)
-- [3. Droplet 만들기](#3-droplet-만들기)
+- [3. 서버 만들기](#3-서버-만들기)
 - [4. 주소(DNS) 연결](#4-주소dns-연결)
 - [5. 방화벽](#5-방화벽)
 - [6. 설치](#6-설치)
@@ -42,36 +42,36 @@
 
 - 세 프로그램은 systemd(리눅스가 프로그램을 켜고 지켜보는 기능)가 관리합니다. 서버를 다시 켜면 저절로 켜지고, 한 프로그램이 멈추면 5초 뒤 다시 켭니다.
 - 프로그램은 로그인할 수 없는 전용 계정 `dolive`로 돌아갑니다. Caddy는 비밀 설정을 읽지 못하는 별도 임시 계정으로 돌아갑니다.
-- 윈도우와 달리 **DuckDNS 주소 갱신을 하지 않습니다.** Droplet의 공인 IP(인터넷 주소)는 바뀌지 않으므로 DNS에 한 번만 적습니다.
+- 윈도우와 달리 **DuckDNS 주소 갱신을 하지 않습니다.** 서버의 공인 IP(인터넷 주소)는 서버가 있는 동안 바뀌지 않으므로 DNS에 한 번만 적습니다.
 
 ## 2. 준비할 것과 비용
 
 | 준비물 | 설명 |
 | :--- | :--- |
-| DigitalOcean 계정 | 결제 수단이 등록된 계정. **Droplet은 켜 두는 동안 요금이 나갑니다.** 꺼 둬도(전원 끔) 요금은 나가고, 삭제해야 멈춥니다 |
+| Contabo 계정 | 결제 수단이 등록된 계정. **요금은 고른 약정 기간(1·3·6·12개월 등) 단위로 미리 냅니다.** 전원을 꺼도 요금은 나갑니다. 약정은 같은 기간으로 자동 연장되고, 해지는 약관상 만료 4주 전에 알려야 하며 현재 기간이 끝날 때 효력이 납니다. 해지하면 스냅샷이 지워집니다. 조건은 구매 화면과 약관에서 확인하세요 |
 | 도메인 | 참가자가 열 주소. 현재 DOLIVE는 `dolive.site`, 아래 설치 예시는 `live.example.com` |
 | 도름스 연결 | [도름스 연결 관리](https://dorms.school/connect)에 사이트를 등록하고 받은 사이트 식별값 |
-| SSH 키 | 서버에 들어가는 열쇠 파일. 아래 3번에서 만듭니다. SSH는 어느 인터넷(집·핫스팟)에서든 열어 두고 이 열쇠로만 들어오게 하므로, 관리자 컴퓨터의 IP는 필요 없습니다 |
+| SSH 키 | 서버에 들어가는 열쇠 파일. 아래 3번에서 만들어 넣습니다. SSH는 어느 인터넷(집·핫스팟)에서든 열어 두고 이 열쇠로만 들어오게 하므로, 관리자 컴퓨터의 IP는 필요 없습니다 |
 
 ### 서버 크기
 
-시작 사양은 **Ubuntu 24.04 LTS x64, 4 vCPU, 8GB 메모리(일반 Basic 또는 CPU-Optimized)**를 권합니다. 글 읽기(TTS)는 서버 CPU로 목소리를 만들어 CPU를 많이 씁니다. 평소 10~20명, 최대 50명을 목표로 하지만 **50명 동시 접속은 아직 실제로 시험하지 않았습니다.** [15번](#15-사양과-한계)을 꼭 읽어 주세요.
+시작 사양은 **Ubuntu 24.04 LTS x64, 4 vCPU, 8GB 메모리 이상**을 권합니다. 현재 운영 서버는 Contabo **Cloud VPS 6**(6 vCPU, 12GB 메모리, 디스크 200GB, 도쿄)입니다. 글 읽기(TTS)는 서버 CPU로 목소리를 만들어 CPU를 많이 씁니다. 평소 10~20명, 최대 50명을 목표로 하지만 **50명 동시 접속은 아직 실제로 시험하지 않았습니다.** [15번](#15-사양과-한계)을 꼭 읽어 주세요.
 
 ### 데이터 전송량(트래픽) 어림 계산
 
-Droplet 요금제마다 한 달에 포함된 전송량이 있고, 넘으면 추가 요금이 붙습니다. 구매 화면에서 포함량을 확인하세요. 아래 숫자는 **처음 정한 사용량 가정으로 계산한 어림값이며, 부하시험이나 실제 측정 결과가 아닙니다.**
+Contabo 판매 화면은 전송량을 "Unlimited Traffic"(공정 사용 정책 적용)으로 적고, GB당 초과 요금 대신 너무 많이 쓰면 속도를 줄일 수 있다고 합니다. 그런데 공식 도움말끼리 내용이 다릅니다. 한 편은 기본 한도가 없다고 적고, 다른 한 편은 한 달 송출 32TB(**일본·호주는 10TB**)와 "10일 연속 평균 100Mbit/s를 넘으면 100Mbit/s로 제한"을 적습니다. **이 서버에 어느 쪽이 적용되는지는 미확인입니다. 구매 화면과 약관에서 확인하세요.** 아래 숫자는 **처음 정한 사용량 가정으로 계산한 어림값이며, 부하시험이나 실제 측정 결과가 아닙니다.**
 
 - 가정: 화면공유가 **1080p30**(풀HD, 2026-10-19부터)이라 참가자 한 명이 평균 초당 **6Mbps**(메가비트)를 받음(공유 5 + 얼굴 3개 + 마이크), 방송 1회 3시간, 전체 방송 주 4~5회, 한 달은 4.345주.
 - 한 명이 1시간 동안 받는 양: 6Mbps × 3,600초 ÷ 8 ≈ **2.7GB**
 - 평소 10~20명: 10명·주 4회 ~ 20명·주 5회 → 한 달 약 **1.4~3.5TB**
-- 최대 50명이 모든 방송에 참여: 주 4~5회 → 한 달 약 **7~8.8TB** (방송 1회 약 405GB). 현재 요금제 포함량 5TB를 넘으므로 **초과분 GiB당 $0.01, 한 달 약 $20~39가 더 붙습니다.**
-- 포함량 5TB 안에서 1080p30으로 쓸 수 있는 인원은 위 가정으로 **약 30명**입니다. 화면공유를 720p30으로 낮추면 한 명당 약 3Mbps(1시간 1.35GB)로 절반이 되어 약 60명이 됩니다(`apps/web/app/room/share.tsx`의 `QUALITY`).
-- 전송량 포함량은 팀(계정) 전체의 모든 Droplet을 합쳐 계산하고, 남은 양은 다음 달로 넘어가지 않습니다.
-- 화질·카메라 수·화면공유 내용에 따라 크게 달라집니다. 첫 달은 DigitalOcean 제어판의 Bandwidth 그래프로 실제 양을 확인하고 요금제 포함량과 비교하세요.
+- 최대 50명이 모든 방송에 참여: 주 4~5회 → 한 달 약 **7~8.8TB** (방송 1회 약 405GB). 일본 10TB 규칙이 적용되더라도 그 안이지만 여유가 적습니다.
+- 방송 중 순간 송출은 50명이면 약 300Mbps(50 × 6Mbps)입니다. Cloud VPS 6의 포트 속도가 300Mbit/s라 여유가 없고, 약관상 서버별 대역폭은 보장되지 않습니다. 화면공유를 720p30으로 낮추면 한 명당 약 3Mbps(1시간 1.35GB)로 절반이 됩니다(`apps/web/app/room/share.tsx`의 `QUALITY`).
+- 참고: 옛 DigitalOcean 서버에서 2026-11-17~12-02에 잰 실제 송신은 약 75GB(한 달 약 0.16TB)로, 위 가정보다 훨씬 적었습니다.
+- 화질·카메라 수·화면공유 내용에 따라 크게 달라집니다. Contabo 제어판에는 전송량 그래프가 없으므로 서버 안에서 확인합니다([18번](#18-실제-운영-전-확인-순서)).
 
-## 3. Droplet 만들기
+## 3. 서버 만들기
 
-DigitalOcean 공식 [권장 설정 안내](https://docs.digitalocean.com/products/droplets/tutorials/recommended-setup/)를 기준으로 합니다.
+현재 운영 서버는 Contabo에서 주문했습니다. 제어판의 메뉴 이름은 바뀔 수 있으니 아래와 다르면 비슷한 항목을 고릅니다.
 
 1. 내 컴퓨터에서 SSH 키를 만듭니다. 윈도우 PowerShell이나 macOS 터미널에서 실행합니다. 질문은 모두 Enter로 넘겨도 됩니다.
 
@@ -79,23 +79,40 @@ DigitalOcean 공식 [권장 설정 안내](https://docs.digitalocean.com/product
    ssh-keygen -t ed25519
    ```
 
-   만들어진 `id_ed25519.pub`(공개 열쇠, 남에게 보여도 됨)의 내용을 DigitalOcean 제어판 **Settings → Security → SSH keys → Add SSH Key**에 붙여 넣습니다. 확장자가 없는 `id_ed25519`(비밀 열쇠)는 절대 남에게 보내지 않습니다.
-2. 제어판에서 **Create → Droplets**를 누릅니다.
-   - Region(지역): 참가자와 가까운 곳. 한국 참가자가 중심이면 보통 **Singapore(SGP1)**가 가장 가깝습니다.
-   - Image: **Ubuntu 24.04 (LTS) x64**
-   - Size: 2번의 사양
-   - Authentication: **SSH Key**를 고르고 방금 넣은 키 선택 (비밀번호 방식은 고르지 않음)
-   - Backups(자동 백업): 켜기를 권합니다(추가 요금). 서버 전체를 되돌릴 수 있습니다
-   - Tags: `dolive` 라고 적어 둡니다. 방화벽 연결에 씁니다
-3. 만든 뒤 Droplet 화면에 보이는 **ipv4 주소**를 적어 둡니다. 이것이 고정 공인 IP입니다.
-   - Reserved IP(예약 IP)를 따로 붙였다면 그 주소를 씁니다. 이 경우 아래 설정의 `DOLIVE_PUBLIC_IP`와 DNS에 모두 Reserved IP를 적습니다.
-4. 내 컴퓨터에서 접속합니다.
+   만들어진 `id_ed25519.pub`(공개 열쇠, 남에게 보여도 됨)는 서버를 만든 뒤 4단계에서 서버에 넣습니다. 확장자가 없는 `id_ed25519`(비밀 열쇠)는 절대 남에게 보내지 않습니다.
+2. Contabo에서 서버를 주문합니다.
+   - 제품: **Cloud VPS**, 2번의 사양(4 vCPU·8GB 이상). 현재는 Cloud VPS 6입니다.
+   - 지역: 참가자와 가까운 곳. 현재는 **도쿄(Japan)**입니다. EU 밖 지역은 위치 요금이 더 붙을 수 있으니 주문 화면의 합계를 확인합니다.
+   - 이미지: **Ubuntu 24.04**
+   - 로그인: root 비밀번호를 정합니다. SSH 키는 만든 뒤 4단계에서 넣습니다. 비밀번호는 서버 밖 안전한 곳에 둡니다.
+   - 자동 백업(Auto Backup)은 유료 추가 기능이며 현재는 쓰지 않습니다. 대신 [12번](#12-백업과-복원)의 백업 파일을 서버 밖에 둡니다.
+3. 만든 뒤 제어판에 보이는 **IPv4 주소**를 적어 둡니다. 서버가 있는 동안 바뀌지 않는 공인 IP입니다.
+   - Contabo에는 다른 서버로 옮겨 붙이는 IP(DigitalOcean의 Reserved IP 같은 것)가 없습니다. 서버를 새로 만들면 IP가 바뀌므로 DNS와 설정의 `DOLIVE_PUBLIC_IP`를 함께 고칩니다.
+   - 서버에는 IPv6 주소도 있습니다. DNS에는 IPv6(AAAA)를 적지 않습니다([4번](#4-주소dns-연결)).
+4. 내 컴퓨터에서 공개 열쇠를 서버에 넣습니다. root 비밀번호를 한 번 묻습니다.
+
+   ```text
+   ssh-copy-id -i ~/.ssh/id_ed25519.pub root@203.0.113.10
+   ```
+
+   윈도우처럼 `ssh-copy-id`가 없으면 비밀번호로 접속해 `id_ed25519.pub`의 내용을 서버의 `~/.ssh/authorized_keys`에 한 줄로 붙여 넣습니다. 그다음 비밀번호를 묻지 않고 들어가지는지 확인하고, 바로 [5번의 SSH는 열쇠로만 들어오게 하기](#ssh는-열쇠로만-들어오게-하기)로 비밀번호 로그인을 끕니다.
 
    ```text
    ssh root@203.0.113.10
    ```
 
-   공식 안내처럼 sudo(관리자 권한)를 가진 일반 계정을 만들어 쓰는 것을 권합니다. 이 안내의 명령은 앞에 `sudo`가 붙어 있어 일반 계정과 root 모두에서 쓸 수 있습니다.
+   sudo(관리자 권한)를 가진 일반 계정을 만들어 써도 됩니다. 이 안내의 명령은 앞에 `sudo`가 붙어 있어 일반 계정과 root 모두에서 쓸 수 있습니다. 현재 운영 서버는 root로 들어갑니다.
+5. 제어판에서 **VNC**(서버 화면을 원격으로 보는 기능)를 켜 둡니다. SSH가 막혔을 때 들어가는 길입니다. VNC를 켜면 재부팅해야 적용되므로 설치 전에 켭니다. 현재 서버는 켜져 있습니다.
+6. 통화용 UDP 버퍼 설정을 만듭니다. **설치 스크립트가 만들지 않으므로** 새 서버마다 손으로 만듭니다.
+
+   ```text
+   printf 'net.core.rmem_max = 16777216\nnet.core.wmem_max = 16777216\nnet.core.netdev_max_backlog = 4096\n' | sudo tee /etc/sysctl.d/99-dolive-livekit.conf
+   sudo sysctl --system
+   ```
+
+7. 재부팅이 필요한 일(VNC 켜기, 커널 업데이트)은 [6번](#6-설치) 설치 전에 끝냅니다.
+
+Contabo 이미지에는 cloud-init(처음 켤 때와 부팅 때 서버를 설정하는 기능)이 들어 있습니다. 부팅 때마다 `/etc/ssh/sshd_config` 본문에 `PermitRootLogin yes`를 넣고 `/etc/hosts`를 다시 씁니다. 그래서 SSH 설정은 [5번](#ssh는-열쇠로만-들어오게-하기)의 별도 파일로 고정하고 `sshd -T`로 확인하며, `/etc/hosts`에 손으로 넣은 줄은 재부팅 때 지워질 수 있다고 봅니다. `cloud-init status`가 `error`로 나오는 것은 이 부팅 설정 때문이며 정상입니다.
 
 ## 4. 주소(DNS) 연결
 
@@ -103,12 +120,12 @@ DigitalOcean 공식 [권장 설정 안내](https://docs.digitalocean.com/product
 
 | 종류 | 이름 | 값 |
 | :--- | :--- | :--- |
-| A | `live` (도메인 전체가 `live.example.com`일 때) | Droplet 공인 IPv4 |
+| A | `live` (도메인 전체가 `live.example.com`일 때) | 서버 공인 IPv4 |
 
-- **AAAA(IPv6) 레코드는 만들지 않는 것을 권합니다.** AAAA가 다른 서버(예: 예전 집 주소)를 가리키면 인증서 발급과 일부 참가자 접속이 실패합니다. 이미 있다면 지우거나 이 Droplet의 IPv6로 맞춥니다. `sudo dolivectl doctor`가 확인해 줍니다.
+- **AAAA(IPv6) 레코드는 만들지 않는 것을 권합니다.** AAAA가 다른 서버(예: 예전 집 주소)를 가리키면 인증서 발급과 일부 참가자 접속이 실패합니다. 이미 있다면 지우거나 이 서버의 IPv6로 맞춥니다. `sudo dolivectl doctor`가 확인해 줍니다. 현재 `dolive.site`는 Cloudflare에 A 레코드 하나(DNS only)만 두고 AAAA는 두지 않습니다. 서버에 IPv6가 있어 통화 서버가 IPv6 연결 후보도 알리지만, DNS에는 AAAA를 만들지 않습니다.
 - Cloudflare를 쓰면 이 레코드는 **DNS only(회색 구름)**로 둡니다. 주황 구름(프록시)은 통화의 UDP·7881 연결을 통과시키지 않습니다.
 - 현재 DOLIVE는 DuckDNS를 쓰지 않습니다. 옛 주소와 집 공유기 정리는 [전환 기록](../2026-10-14_VPS_전환.md)을 따릅니다. **옛 Windows 시작 명령은 DuckDNS를 집 주소로 바꾸므로 실행하지 않습니다.**
-- DNS 변경이 퍼지는 데 몇 분~몇 시간 걸릴 수 있습니다. 내 컴퓨터에서 `nslookup live.example.com`의 결과가 Droplet IP인지 확인합니다.
+- DNS 변경이 퍼지는 데 몇 분~몇 시간 걸릴 수 있습니다. 내 컴퓨터에서 `nslookup live.example.com`의 결과가 서버 IP인지 확인합니다.
 
 ## 5. 방화벽
 
@@ -123,18 +140,27 @@ DigitalOcean 공식 [권장 설정 안내](https://docs.digitalocean.com/product
 
 3000·7880번은 서버 안에서만 쓰므로 열지 않습니다. 80번은 필요 없습니다(인증서를 443번으로 받습니다).
 
-### 권장: DigitalOcean 클라우드 방화벽
+### 서버 방화벽(ufw)
 
-DigitalOcean 클라우드 방화벽은 [규칙에 없는 통신을 모두 막는](https://docs.digitalocean.com/products/networking/firewalls/getting-started/quickstart/) 무료 방화벽입니다.
+현재 운영 서버는 서버 안의 방화벽 **ufw**로 위 표의 네 줄만 엽니다(IPv6 규칙 포함). 2026-12-02까지 옛 DigitalOcean 서버에서 쓰던 클라우드 방화벽은 Contabo에 없습니다. Contabo 제어판의 방화벽 기능은 쓰지 않았고 확인하지 않았습니다. 설치 스크립트는 방화벽을 자동으로 켜거나 바꾸지 않습니다.
 
-1. 제어판 **Networking → Firewalls → Create Firewall**
-2. Inbound Rules: 위 표의 네 줄을 넣습니다. 네 줄 모두 Sources는 All IPv4, All IPv6.
-3. Outbound Rules: 기본값(모두 허용)을 그대로 둡니다. 프로그램·모델·인증서 받기와 도름스 확인에 필요합니다.
-4. Apply to Droplets에 `dolive` 태그를 넣고 만듭니다.
+`sudo dolivectl firewall`이 보여 주는 ufw 순서 그대로, **SSH 허용을 먼저 넣고 마지막에 켭니다.** 이 명령이 함께 보여 주는 "DigitalOcean 클라우드 방화벽" 안내는 옛 서버용이니 따르지 않습니다.
+
+```text
+sudo ufw allow 22/tcp
+sudo ufw allow 443/tcp
+sudo ufw allow 7881/tcp
+sudo ufw allow 50000:60000/udp
+sudo ufw status
+sudo ufw enable
+```
+
+- 잘못 켜서 SSH로 들어가지 못하면 제어판의 VNC로 들어가 고칩니다.
+- 나가는 통신은 막지 않습니다. 프로그램·모델·인증서 받기와 도름스 확인에 필요합니다.
 
 ### SSH는 열쇠로만 들어오게 하기
 
-관리자 컴퓨터의 공인 IP는 집 인터넷 재연결이나 휴대폰 핫스팟 사용으로 수시로 바뀝니다. 그래서 SSH를 특정 IP로 묶지 않고 어디서든 열어 두는 대신, **비밀번호로는 들어올 수 없고 3번에서 넣은 SSH 키로만** 들어오게 합니다. DigitalOcean에서 SSH Key로 만든 Droplet은 이미 비밀번호 로그인이 꺼져 있지만, 설정이 바뀌어도 유지되도록 SSH로 접속한 상태에서 한 번 더 고정합니다.
+관리자 컴퓨터의 공인 IP는 집 인터넷 재연결이나 휴대폰 핫스팟 사용으로 수시로 바뀝니다. 그래서 SSH를 특정 IP로 묶지 않고 어디서든 열어 두는 대신, **비밀번호로는 들어올 수 없고 3번에서 넣은 SSH 키로만** 들어오게 합니다. Contabo 서버는 root 비밀번호로 만들어지므로, 3번에서 열쇠를 넣고 열쇠로 들어가지는 것을 확인한 뒤 SSH로 접속한 상태에서 비밀번호 로그인을 끕니다.
 
 ```text
 printf 'PermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/10-dolive-keys-only.conf
@@ -142,18 +168,15 @@ sudo sshd -t && sudo systemctl reload ssh
 ```
 
 - 지금 창은 닫지 말고, **새 창에서 `ssh root@203.0.113.10`이 되는지 먼저 확인**한 뒤 닫습니다.
+- 확인은 `sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin) '`로 합니다. `no`, `without-password`가 나오면 됩니다. Contabo의 cloud-init이 부팅 때마다 `/etc/ssh/sshd_config` 본문에 `PermitRootLogin yes`를 넣지만, 이 `10-` 파일이 먼저 읽혀 이기므로 열쇠로만 들어옵니다. 본문 줄을 보고 판단하지 않습니다.
 - 서버에 들어갈 수 있는 것은 등록한 SSH 키를 가진 컴퓨터뿐입니다. 다른 컴퓨터에서도 관리하려면 그 컴퓨터에서 만든 공개 열쇠(`.pub`)를 서버의 `~/.ssh/authorized_keys`에 한 줄 추가합니다. 비밀 열쇠 파일을 복사해 나눠 쓰지 않습니다.
-- 집 IP가 고정이라 꼭 그 IP로만 묶고 싶다면 SSH의 Sources에 그 IP만 넣어도 됩니다. 이때 IP가 바뀌면 SSH가 막히므로 제어판의 방화벽에서 새 IP로 고치거나 Droplet 화면의 **Recovery → Recovery Console**로 들어갑니다.
-
-### 서버 방화벽(ufw)
-
-클라우드 방화벽만으로 충분합니다. ufw를 함께 쓰려면 `sudo dolivectl firewall`이 보여 주는 순서대로, **SSH 허용을 먼저 넣고 마지막에 켭니다.** 설치 스크립트는 방화벽을 자동으로 켜거나 바꾸지 않습니다.
+- 집 IP가 고정이라 꼭 그 IP로만 묶고 싶다면 ufw의 22번 규칙을 그 IP만 허용하도록 바꿔도 됩니다. 이때 IP가 바뀌면 SSH가 막히므로 제어판의 **VNC**로 들어가 고칩니다.
 
 ## 6. 설치
 
 SSH로 접속한 상태에서 실행합니다.
 
-1. 이 안내에서 쓰는 기본 도구(`git`, 글 편집기 `nano`)를 준비합니다. DigitalOcean Ubuntu 24.04에는 보통 이미 있고, 있으면 그대로 넘어갑니다.
+1. 이 안내에서 쓰는 기본 도구(`git`, 글 편집기 `nano`)를 준비합니다. Ubuntu 24.04 이미지에는 보통 이미 있고, 있으면 그대로 넘어갑니다.
 
    ```text
    sudo apt-get update && sudo apt-get install -y git nano
@@ -166,7 +189,7 @@ SSH로 접속한 상태에서 실행합니다.
    ```
 
    Linux 구성이 아직 깃허브 main에 올라가지 않았다면 이 명령으로 받은 코드에는 `scripts/linux`가 없습니다. 그때는 아래 [깃허브에 아직 없는 코드로 설치하기](#깃허브에-아직-없는-코드로-설치하기)를 따릅니다.
-3. 윈도우 서버에서 옮겨 온다면 지금 [7번](#7-윈도우-서버에서-옮겨-오기)의 파일을 먼저 올립니다. 다른 Linux 서버의 백업에서 옮긴다면 [12번의 새 Droplet으로 옮기기](#새-droplet으로-옮기기)를 따릅니다.
+3. 윈도우 서버에서 옮겨 온다면 지금 [7번](#7-윈도우-서버에서-옮겨-오기)의 파일을 먼저 올립니다. 다른 Linux 서버의 백업에서 옮긴다면 [12번의 새 서버로 옮기기](#새-서버로-옮기기)를 따릅니다.
 4. 설치 스크립트를 실행합니다. 세 값을 본인 값으로 바꿉니다. 도름스 식별값을 아직 모르면 `--dorms-client-id` 부분을 빼고 나중에 넣어도 됩니다.
 
    ```text
@@ -207,13 +230,13 @@ git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar --
 tar -tzf ../dolive-source.tar.gz | grep -E '(^|/)\.env($|\.local)|server/config/(livekit\.yaml|duckdns\.env|rooms\.txt|staff\.txt)$|node_modules/|apps/web/models/|\.next/|server/bin/|\.dorms-login/'
 ```
 
-두 번째 명령은 **아무것도 출력하지 않아야 합니다.** 무엇이든 나오면 비밀값·큰 파일이 섞인 것이니 묶음을 지우고, 그 파일이 깃 제외 목록(`.gitignore`)에 들도록 담당자와 확인한 뒤 다시 묶습니다. 그다음 Droplet에 올려 풉니다.
+두 번째 명령은 **아무것도 출력하지 않아야 합니다.** 무엇이든 나오면 비밀값·큰 파일이 섞인 것이니 묶음을 지우고, 그 파일이 깃 제외 목록(`.gitignore`)에 들도록 담당자와 확인한 뒤 다시 묶습니다. 그다음 서버에 올려 풉니다.
 
 ```text
 scp ../dolive-source.tar.gz root@203.0.113.10:/root/
 ```
 
-Droplet에서:
+서버에서:
 
 ```text
 sudo mkdir -p /opt/dolive
@@ -225,9 +248,9 @@ sudo rm /root/dolive-source.tar.gz
 
 ## 7. 윈도우 서버에서 옮겨 오기
 
-윈도우 서버의 DOLIVE 폴더에서 아래 파일을 Droplet으로 복사합니다. **반드시 윈도우 서버를 끈 뒤(끄기 버튼) 복사합니다.** 방송 목록이 복사 뒤에 바뀌지 않게 하기 위해서입니다.
+윈도우 서버의 DOLIVE 폴더에서 아래 파일을 서버로 복사합니다. **반드시 윈도우 서버를 끈 뒤(끄기 버튼) 복사합니다.** 방송 목록이 복사 뒤에 바뀌지 않게 하기 위해서입니다.
 
-| 윈도우 위치 | Droplet 위치 | 필요 여부 |
+| 윈도우 위치 | 서버 위치 | 필요 여부 |
 | :--- | :--- | :--- |
 | `server\config\rooms.txt` | `/opt/dolive/server/config/rooms.txt` | 기존 방송·비밀번호·방 주인을 유지하려면 필요 |
 | `server\config\staff.txt` | `/opt/dolive/server/config/staff.txt` | 운영진이 있으면 필요 |
@@ -250,14 +273,14 @@ sudo rm /root/dolive-source.tar.gz
 - `apps/web/.dorms-login.json`은 도름스 로그인 기능을 넣은 도구가 남긴 **연동 메타데이터**(판 번호·관리 파일 목록)이며 깃허브 코드에 들어 있습니다. 회원 정보나 로그인 상태가 아니므로 옮기거나 지우거나 고치지 않습니다.
 - 윈도우 폴더에 `apps\web\.dorms-login\` 폴더가 있다면(깃허브에는 없음) 같은 자리(`/opt/dolive/apps/web/.dorms-login/`)로 함께 복사해 보존합니다. Linux 백업은 이 폴더와 `.dorms-login.json`이 있으면 함께 담습니다.
 
-윈도우 PowerShell에서 복사하는 예입니다(Windows 10 이후에는 `scp`가 들어 있습니다). 먼저 Droplet에 받을 폴더를 만들고, 내 컴퓨터에서 올린 뒤, Droplet에서 제자리로 옮깁니다.
+윈도우 PowerShell에서 복사하는 예입니다(Windows 10 이후에는 `scp`가 들어 있습니다). 먼저 서버에 받을 폴더를 만들고, 내 컴퓨터에서 올린 뒤, 서버에서 제자리로 옮깁니다.
 
 ```text
 ssh root@203.0.113.10 "mkdir -p /root/dolive-move"
 scp C:\DOLIVE\server\config\rooms.txt C:\DOLIVE\server\config\staff.txt C:\DOLIVE\apps\web\.env.local root@203.0.113.10:/root/dolive-move/
 ```
 
-Droplet에서:
+서버에서:
 
 ```text
 sudo cp /root/dolive-move/rooms.txt /root/dolive-move/staff.txt /opt/dolive/server/config/
@@ -283,7 +306,7 @@ sudo rm -rf /root/dolive-move
    | `서버 안 서비스는 정상이지만 바깥 배포 준비 …를 아직 확인하지 못했어요` | `[미확인]` 항목(DNS A 레코드, HTTPS 인증서, 공인 IP)이 남음. **운영 준비 완료가 아닙니다** |
    | `위의 [실패] 항목을 고쳐 주세요` | 설정 오류·서비스 꺼짐·내부 번호가 바깥에 열림 등. 먼저 고칩니다 |
 
-   처음에는 `[미확인] HTTPS 인증서가 아직 없거나`가 나올 수 있습니다. DNS가 Droplet을 가리키고 443번이 열려 있으면 Caddy가 몇 분 안에 인증서를 받습니다. 진행 기록은 `sudo dolivectl logs caddy`.
+   처음에는 `[미확인] HTTPS 인증서가 아직 없거나`가 나올 수 있습니다. DNS가 서버를 가리키고 443번이 열려 있으면 Caddy가 몇 분 안에 인증서를 받습니다. 진행 기록은 `sudo dolivectl logs caddy`.
 2. 서버 안 기능 시험을 실행합니다. 네 목소리의 글 읽기, 서버 안 경로의 입장·채팅·사진·빈 방 정리, **참가자와 같은 바깥 주소(`wss://도메인` → Caddy → LiveKit)의 연결과 입장·퇴장**을 실제로 확인합니다. 시험용 방을 잠시 만들고 지우므로 **방송 중에는 실행하지 않습니다.** 바깥 주소 시험은 DNS·인증서가 준비되기 전에는 실패하는 것이 정상입니다.
 
    ```text
@@ -305,14 +328,14 @@ sudo rm -rf /root/dolive-move
    ```
 
    (일반 계정을 만들었다면 `root` 대신 그 계정 이름.) 아무 글도 나오지 않고 멈춘 것처럼 보이면 정상입니다.
-2. 같은 컴퓨터의 브라우저에서 **`http://localhost:3000`**을 엽니다. 로그인 없이 마스터로 들어옵니다. 통화도 터널의 7880번을 거칩니다(소리·영상은 그대로 Droplet 공인 IP로 갑니다).
+2. 같은 컴퓨터의 브라우저에서 **`http://localhost:3000`**을 엽니다. 로그인 없이 마스터로 들어옵니다. 통화도 터널의 7880번을 거칩니다(소리·영상은 그대로 서버 공인 IP로 갑니다).
 3. 끝나면 방에서 나와 터널 창에서 `Ctrl+C`로 닫습니다.
 
 마스터 권한은 SSH에 들어갈 수 있는 사람에게만 있습니다. SSH 키를 남과 나눠 쓰지 않습니다. 관리자 컴퓨터에서 3000번을 이미 다른 프로그램이 쓰면 `-L 13000:127.0.0.1:3000`처럼 앞 번호만 바꾸고 `http://localhost:13000`을 엽니다. 7880은 바꾸지 않습니다.
 
 ## 10. 매일 운영
 
-서버는 켜 두면 계속 돌아가고, Droplet을 다시 켜도 자동으로 시작합니다. 명령은 SSH로 접속해서 씁니다.
+서버는 켜 두면 계속 돌아가고, 서버 컴퓨터를 다시 켜도 자동으로 시작합니다. 명령은 SSH로 접속해서 씁니다.
 
 | 하고 싶은 일 | 명령 |
 | :--- | :--- |
@@ -393,7 +416,7 @@ sudo dolivectl backup
 - 백업 파일은 root만 읽을 수 있습니다(권한 600). root로 접속한다면 관리자 컴퓨터에서 `scp root@203.0.113.10:/var/backups/dolive/dolive-backup-*.tar.gz .`로 가져옵니다. 일반 계정이면 서버에서 `sudo cp /var/backups/dolive/파일이름 ~/ && sudo chown $USER ~/파일이름`로 복사해 가져온 뒤 서버의 복사본은 지웁니다.
 - 연달아 백업해도 이름이 겹치지 않고, 이미 있는 백업 파일을 덮어쓰지 않습니다. 백업 중 공간 부족 등으로 실패하면 `[실패]`로 끝나고 반쪽 파일을 남기지 않습니다.
 - 다른 폴더에 두려면 `sudo dolivectl backup /root/dolive-backups`처럼 전체 경로를 적습니다. 없는 폴더는 root 전용(700)으로 만들고, 이미 있는 폴더는 소유자·권한·다른 파일을 바꾸지 않습니다. DOLIVE 코드 폴더(`/opt/dolive`), `/etc`, `/var/lib/dolive`, `/tmp`처럼 서비스·시스템이 쓰거나 누구나 쓸 수 있는 폴더는 거절합니다.
-- Droplet 자동 백업(Backups)을 켜 두면 서버 전체도 되돌릴 수 있습니다.
+- **현재 서버 밖에 남는 사본은 이 백업 파일뿐입니다.** Contabo 스냅샷은 30일 뒤 지워지고 내려받을 수 없으며, 자동 백업(Auto Backup)은 유료 추가 기능이라 쓰지 않습니다. 백업 파일을 관리자 컴퓨터 등 서버 밖에 정기적으로 옮겨 둡니다.
 - 업데이트와 복원은 시작 전에 자동으로 백업을 하나 더 만듭니다(같은 규칙). 그 백업을 만들지 못하면 아무것도 바꾸지 않고 멈춥니다.
 
 되살리기:
@@ -406,36 +429,40 @@ sudo dolivectl restore /var/backups/dolive/dolive-backup-20261014-120000-000.tar
 
 폴더(인증서, `.dorms-login`, `yeonsu-attendance`)는 백업 시점 그대로 바꿔 넣으므로 백업 뒤에 생긴 파일은 남지 않습니다. 백업에 없는 항목은 서버에 있는 것을 그대로 둡니다. 그래서 연수·출석·상태 기록이 들어가기 전에 만든 옛 백업을 되살려도 서버의 이 기록은 지워지지 않습니다(옛 백업 시점으로 돌아가지도 않습니다).
 
-### 새 Droplet으로 옮기기
+### 새 서버로 옮기기
 
-옛 서버의 방송 목록·운영진·설정·인증서를 새 Droplet으로 옮기는 순서입니다. **새 IP와 DNS를 정하기 전에는 서버를 켜지 않습니다.** 옛 IP로 켜진 통화 서버가 잘못된 주소를 알려 주는 일을 막기 위해서입니다.
+옛 서버의 방송 목록·운영진·설정·인증서를 새 서버로 옮기는 순서입니다. 2026-12-02에 DigitalOcean에서 Contabo로 옮길 때 실제로 한 순서를 반영했습니다([Contabo 이전 기록](../2026-12-02_Contabo_이전.md)). **새 IP와 DNS를 정하기 전에는 새 서버를 켜지 않습니다.** 옛 IP로 켜진 통화 서버가 잘못된 주소를 알려 주는 일을 막기 위해서입니다.
 
-1. 옛 서버에서 `sudo dolivectl stop`으로 끄고 `sudo dolivectl backup`으로 마지막 백업을 만든 뒤 관리자 컴퓨터로 가져옵니다. 이후 옛 서버는 켜지 않습니다.
-2. 새 Droplet을 [3번](#3-droplet-만들기)처럼 만들고 [5번](#5-방화벽) 방화벽을 연결합니다. 새 공인 IP를 적어 둡니다.
-3. [6번](#6-설치)의 1·2단계(기본 도구, 코드 받기)를 합니다.
-4. **모델 준비까지 설치하되 켜지 않습니다.** 모델(약 400MB)을 받고 웹 화면을 만듭니다. 여기서 만든 설정 파일은 다음 단계에서 백업의 것으로 바뀝니다.
+1. 새 서버를 [3번](#3-서버-만들기)처럼 만들고(열쇠 넣기, VNC, UDP 버퍼 설정) [5번](#5-방화벽)의 ufw와 SSH 설정을 합니다. 새 공인 IP를 적어 둡니다. **재부팅이 필요한 일은 여기서 끝냅니다.** 설치한 뒤에 재부팅하면 서버가 저절로 켜지기 때문입니다.
+2. [6번](#6-설치)의 1·2단계(기본 도구, 코드 받기)를 합니다.
+3. **모델 준비까지 설치하되 켜지 않습니다.** 모델(약 400MB)을 받고 웹 화면을 만듭니다. 여기서 만든 설정 파일은 다음 단계에서 백업의 것으로 바뀝니다. `--no-start`로 설치해도 부팅 때 자동으로 켜지는 설정(`dolive.target`)은 켜지므로, 설치 뒤 바로 끕니다.
 
    ```text
    sudo /opt/dolive/scripts/linux/dolive-install.sh --no-start --domain 같은도메인 --public-ip 새IP
+   sudo systemctl disable dolive.target
    ```
 
-5. 백업 파일을 새 Droplet에 올리고(예: `scp dolive-backup-….tar.gz root@새IP:/root/`) **켜지 않고** 되살립니다. 설정 파일·방송 목록·운영진·도름스 연동 파일·연수 방과 참석 기록·상태 페이지 기록과 메모·인증서가 돌아옵니다. 옛 서버의 `dolivectl`이 연수·출석·상태 기록을 백업에 넣기 전 판이면 이 기록은 백업에 없으니, 옛 서버의 `/opt/dolive/server/config/`에서 따로 옮깁니다.
+4. 전환 날짜를 정합니다. **인증서 갱신 시기와 겹치지 않게 합니다.** Caddy는 인증서가 끝나기 약 한 달 전부터 갱신을 시도하는데, 옛 서버와 새 서버가 오가는 동안 갱신이 일어나면 꼬일 수 있습니다. 인증서가 끝나는 날은 브라우저의 인증서 정보에서 봅니다. 방송이 없는 시간을 고르고, 상태 페이지 메모에 점검 시간을 적어 둡니다([상태 페이지](#상태-페이지-status)).
+5. (선택) 예행연습: 옛 서버의 백업으로 새 서버에서만 켜서 `doctor`, `selftest`를 돌려 봅니다. 이때 새 서버의 `/etc/hosts`에 `새IP 도메인` 줄을 넣어 도메인이 자기 자신을 가리키게 하면, **`doctor`의 A 레코드 확인은 실제 DNS가 아니라 이 줄을 본 결과입니다.** 끝나면 새 서버를 끄고 그 줄을 지웁니다. Contabo의 cloud-init이 재부팅 때 `/etc/hosts`를 다시 쓰므로, 예행연습 중에는 재부팅하지 않습니다.
+6. 전환할 때 옛 서버에 방송 중인 사람이 없는지 확인하고 `sudo dolivectl stop`으로 끈 뒤 `sudo dolivectl backup`으로 마지막 백업을 만들어 관리자 컴퓨터로 가져옵니다. 이후 옛 서버는 켜지 않습니다.
+7. 백업 파일을 새 서버에 올리고(예: `scp dolive-backup-….tar.gz root@새IP:/root/`) **켜지 않고** 되살립니다. 설정 파일·방송 목록·운영진·도름스 연동 파일·연수 방과 참석 기록·상태 페이지 기록과 메모·인증서가 돌아옵니다. 옛 서버의 `dolivectl`이 연수·출석·상태 기록을 백업에 넣기 전 판이면 이 기록은 백업에 없으니, 옛 서버의 `/opt/dolive/server/config/`에서 따로 옮깁니다.
 
    ```text
    sudo dolivectl restore /root/dolive-backup-….tar.gz --no-start
    ```
 
-6. 공인 IP를 새 값으로 확정합니다. `sudo nano /etc/dolive/dolive.env`에서 `DOLIVE_PUBLIC_IP=`를 새 IP로 고치고 저장합니다. 주소(도메인)를 바꾼다면 `DOLIVE_DOMAIN`, `LIVEKIT_PUBLIC_URL`, `DORMS_SITE_URL`도 함께 고치고 도름스 등록 주소도 바꿉니다.
-7. DNS A 레코드를 새 IP로 바꿉니다([4번](#4-주소dns-연결)). 내 컴퓨터에서 `nslookup 도메인`이 새 IP를 보여 줄 때까지 기다립니다.
-8. 켭니다. 켜질 때 설정 파일을 읽으므로 통화 서버가 새 IP를 씁니다.
+8. 공인 IP를 새 값으로 확정합니다. `sudo nano /etc/dolive/dolive.env`에서 `DOLIVE_PUBLIC_IP=`를 새 IP로 고치고 저장합니다. 주소(도메인)를 바꾼다면 `DOLIVE_DOMAIN`, `LIVEKIT_PUBLIC_URL`, `DORMS_SITE_URL`도 함께 고치고 도름스 등록 주소도 바꿉니다.
+9. DNS A 레코드를 새 IP로 바꿉니다([4번](#4-주소dns-연결)). 내 컴퓨터에서 `nslookup 도메인`이 새 IP를 보여 줄 때까지 기다립니다.
+10. 부팅 때 자동으로 켜지게 되돌리고 켭니다. 켜질 때 설정 파일을 읽으므로 통화 서버가 새 IP를 씁니다.
 
-   ```text
-   sudo dolivectl start
-   sudo dolivectl doctor
-   sudo dolivectl selftest
-   ```
+    ```text
+    sudo systemctl enable dolive.target
+    sudo dolivectl start
+    sudo dolivectl doctor
+    sudo dolivectl selftest
+    ```
 
-9. [8번](#8-실제-접속-확인)의 휴대폰 확인을 합니다. 확인이 끝나면 옛 Droplet은 삭제해야 요금이 멈춥니다(삭제 전에 백업을 다시 확인).
+11. [8번](#8-실제-접속-확인)의 휴대폰 확인을 합니다. 옛 서버는 되돌릴 때를 위해 전원만 끈 채 남겨 둡니다. 되돌릴 일이 없다고 정한 뒤 정리하면 요금이 멈춥니다(정리 전에 백업을 다시 확인).
 
 이미 켜져 있는 서버에서 설정 파일을 고쳤다면 `sudo dolivectl restart` 또는 설치 스크립트를 다시 실행해야 적용됩니다.
 
@@ -464,10 +491,10 @@ Node.js·LiveKit·Caddy·모델의 버전은 [server/linux/versions.env](../../s
 | :--- | :--- |
 | 설치가 중간에 멈춤 | 화면의 `[실패]` 줄과 `/var/lib/dolive/build.log`로 원인을 고친 뒤 같은 설치 명령을 다시 실행. 앞서 파일만 바뀌고 적용되지 못한 프로그램을 이번에 다시 켭니다 |
 | 설치 중 "체크섬이 달라요" | 받는 중 파일이 깨졌거나 배포처가 바뀐 것. 다시 실행해 보고, 계속되면 유지보수 담당자에게 알립니다. 무시하고 넘기지 않습니다 |
-| 웹 화면 만들기 실패 | `/var/lib/dolive/build.log` 끝부분 → 메모리 부족이면 Droplet 사양 확인 → 설치 스크립트를 `--build`로 다시 실행 |
-| 바깥 주소가 안 열림 | DNS A 레코드가 Droplet IP인지 → 클라우드 방화벽의 443 → `sudo dolivectl logs caddy` |
+| 웹 화면 만들기 실패 | `/var/lib/dolive/build.log` 끝부분 → 메모리 부족이면 서버 사양 확인 → 설치 스크립트를 `--build`로 다시 실행 |
+| 바깥 주소가 안 열림 | DNS A 레코드가 서버 IP인지 → 서버 방화벽(ufw)의 443(`sudo ufw status`) → `sudo dolivectl logs caddy` |
 | 인증서 오류 | A 레코드와 AAAA 레코드(다른 곳을 가리키면 지우기) → 443 허용 → Cloudflare 주황 구름 끄기 → Caddy 기록. 인증서를 여러 번 실패하면 발급처가 잠시 막을 수 있으니 원인을 고친 뒤 기다립니다 |
-| 입장은 되지만 소리·영상이 안 옴 | 방화벽의 TCP 7881, UDP 50000~60000 → 설정의 `DOLIVE_PUBLIC_IP`가 실제 공인 IP(또는 Reserved IP)인지 → 고쳤다면 `sudo dolivectl restart` → `sudo dolivectl logs livekit`의 `starting LiveKit server` 줄의 `nodeIP`가 그 IP인지 |
+| 입장은 되지만 소리·영상이 안 옴 | 방화벽의 TCP 7881, UDP 50000~60000 → 설정의 `DOLIVE_PUBLIC_IP`가 이 서버의 실제 공인 IP인지 → 고쳤다면 `sudo dolivectl restart` → `sudo dolivectl logs livekit`의 `starting LiveKit server` 줄의 `nodeIP`가 그 IP인지 |
 | 입장권 오류 | `/etc/dolive/dolive.env`의 `LIVEKIT_API_KEY`·`LIVEKIT_API_SECRET`이 비어 있거나 쓸 수 없는 글자가 있는지(`sudo dolivectl doctor`), 고친 뒤 `restart` 했는지. 키 이름은 `dolive`가 아니어도 됩니다 |
 | 통화 서버가 계속 꺼짐 | `sudo dolivectl logs livekit`에서 `[실패]` 줄. 설정이 빠진 경우 다시 켜기를 멈추고 이유를 적어 둡니다 |
 | 도름스 로그인 실패 | 도름스 사이트 등록·허용 → `DORMS_CLIENT_ID` → `DORMS_SITE_URL`이 `https://도메인`인지 → 도름스에 등록한 사이트 주소가 지금 도메인과 같은지 |
@@ -475,12 +502,15 @@ Node.js·LiveKit·Caddy·모델의 버전은 [server/linux/versions.env](../../s
 | 도름네이션이 안 됨 | 도름스 관리자 승인이 끝났는지(사이트 카드의 상태) → 보내는 사람이 처음 한 번 보내기를 허용했는지 → 오늘 한도(하루 3도름) |
 | 글 읽기 실패 | `sudo dolivectl selftest` → `sudo dolivectl logs web` → 모델 파일(`doctor`) → CPU 사용률(`top`) |
 | 빈 방 채팅이 안 지워짐 | `selftest` 결과 → `sudo dolivectl logs livekit`에서 webhook 오류 |
-| SSH가 갑자기 안 됨 | 등록한 SSH 키를 가진 컴퓨터인지 → 클라우드 방화벽의 SSH 규칙(모두 허용인지, IP로 묶었다면 IP가 바뀌었는지) → Recovery Console |
+| SSH가 갑자기 안 됨 | 등록한 SSH 키를 가진 컴퓨터인지 → ufw의 22번 규칙(모두 허용인지, IP로 묶었다면 IP가 바뀌었는지) → 제어판의 VNC로 들어가 확인 |
+| `dolivectl stop` 뒤 `dolive-web`이 `failed`로 보임 | 꺼진 것이며 문제가 아닙니다. 웹(Next.js)이 끌 때 143으로 끝나는데 실행 설정에 이를 정상 종료로 보는 줄(`SuccessExitStatus=143`)이 없어서 그렇게 보입니다. `sudo dolivectl start`로 다시 켜집니다 |
 
 ## 15. 사양과 한계
 
 - **목표**: 평소 10~20명, 최대 50명, 방송 약 3시간, 주 4~5회. 방송(방)은 최대 10개(방 개수보다 동시 참가자 수가 부담을 정합니다). 화면공유를 보는 사람이 많고 일부만 마이크·카메라를 켜는 사용을 기준으로 합니다. 전송량은 화면공유 1080p30 기준으로 참가자 한 명 평균 6Mbps로 어림합니다([2번](#데이터-전송량트래픽-어림-계산)).
-- **4 vCPU / 8GB는 시작 사양**입니다. 50명 동시 접속과 그 상태의 글 읽기는 **실제 부하시험을 하지 않았으므로 보장하지 않습니다.** 처음 몇 번의 큰 방송에서 DigitalOcean 제어판의 CPU·메모리·Bandwidth 그래프를 확인하세요. CPU가 오래 80%를 넘거나 소리가 끊기면 Droplet을 더 큰 사양으로 바꿉니다(Resize, 잠시 꺼짐).
+- **4 vCPU / 8GB는 시작 사양**이고, 현재 서버는 6 vCPU / 12GB(Contabo Cloud VPS 6)입니다. 50명 동시 접속과 그 상태의 글 읽기는 **실제 부하시험을 하지 않았으므로 보장하지 않습니다.** Contabo 제어판에는 경보와 CPU·메모리·전송량 그래프가 없으므로, 처음 몇 번의 큰 방송에서 서버 안에서 확인합니다([18번](#18-실제-운영-전-확인-순서)). CPU가 오래 80%를 넘거나 소리가 끊기면 더 큰 사양으로 바꿉니다. Contabo에서 사양을 바꾸는 방법과 그때 꺼지는 시간은 미확인이니 제어판과 도움말에서 확인합니다.
+- Cloud VPS 6의 포트 속도는 300Mbit/s라 50명(약 300Mbps)이면 여유가 없습니다([2번](#데이터-전송량트래픽-어림-계산)).
+- 서버가 통째로 꺼져도 알려 주는 경보가 없습니다. `/status`는 서버 안에서 하는 점검이라 서버가 꺼지면 알리지 못합니다.
 - 글 읽기는 모든 방송이 한 줄로 차례를 기다립니다. 웹은 의도적으로 한 프로세스만 씁니다(채팅·사진·글 읽기 순서가 그 메모리에 있기 때문).
 - 채팅 사진은 합쳐서 300MB까지 메모리에 둡니다.
 - TURN(통신을 중계하는 별도 서버)은 설정하지 않았습니다. UDP와 7881번이 모두 막힌 회사·학교 망에서는 연결되지 않을 수 있습니다.
@@ -523,16 +553,21 @@ Node.js·LiveKit·Caddy·모델의 버전은 [server/linux/versions.env](../../s
 | 기존 통화 키 옮기기 | 시험용으로 새로 만든 윈도우식 `.env.local`(키 이름 `dolive` 아님, 임의 비밀값)로 설치: 이름·비밀값이 그대로 옮겨지고(비밀값은 해시로 비교) 입장권 키와 퇴장 알림 키가 같은 키, `doctor`·`selftest`(네 목소리, 마지막 퇴장 때 빈 방 정리, `wss://도메인` 입장·퇴장) 통과, 다시 설치·재부팅 뒤에도 보존. 쓸 수 없는 글자가 든 값은 설치가 설정 파일을 만들지 않고 멈추고, 설정 파일에 잘못 넣으면 LiveKit이 설정 오류로 멈춤(반복 재시작 없음). 새 설치의 기본 키 이름 `dolive`도 같은 시험에서 확인 |
 | 안전 | systemd 설정 검사, 외부 ACME 기록·계정 저장소 없음, 시험 가상 머신의 binfmt 등록이 시험 전후 같음 |
 
-**x86-64**(실제 Droplet과 같은 종류)는 에뮬레이션이 불안정해(설치 부품 설치 중 충돌, Caddy 실행 간헐 충돌) systemd 전체 시험을 하지 못했습니다. 에뮬레이션으로는 프로그램 받기·체크섬, 설치 부품(`npm ci`), 네이티브 모듈 불러오기, 세 목소리 글 읽기 합성만 따로 확인했고, 속도 값은 성능 근거가 아닙니다.
+**x86-64**(실제 운영 서버와 같은 종류)는 에뮬레이션이 불안정해(설치 부품 설치 중 충돌, Caddy 실행 간헐 충돌) systemd 전체 시험을 하지 못했습니다. 에뮬레이션으로는 프로그램 받기·체크섬, 설치 부품(`npm ci`), 네이티브 모듈 불러오기, 세 목소리 글 읽기 합성만 따로 확인했고, 속도 값은 성능 근거가 아닙니다.
 
-다음은 **실제 Droplet에서 아직 확인하지 못했습니다.** [18번](#18-실제-운영-전-확인-순서) 순서로 확인하세요.
+2026-12-02에 실제 x86-64 서버(Contabo Cloud VPS 6, Ubuntu 24.04)로 옮기면서 다음을 확인했습니다([Contabo 이전 기록](../2026-12-02_Contabo_이전.md)).
 
-- x86-64 Droplet에서의 설치·기동 전체와 글 읽기 속도
-- 실제 도메인으로 Let's Encrypt 인증서 받기(443번 방식)
-- 모바일 데이터 휴대폰의 바깥 접속, 양방향 통화, 화면공유, 카메라
-- 실제 도름스 로그인과 도름네이션
-- DigitalOcean 클라우드 방화벽과 Reserved IP 조합의 통화 연결
+- x86-64 서버에서의 설치·기동 전체, `doctor`(끝 코드 0)·`selftest`(네 목소리, 서버 안 경로, `wss://도메인` 입장·퇴장) 통과
+- 켜지 않고 설치 → 켜지 않고 복원 → 새 IP 확정 → 켜기
+- 연수·출석·상태 기록이 들어가는 새 판 백업과 복원
+- 옛 서버에서 옮겨 온 Let's Encrypt 인증서로 HTTPS
+- 휴대폰 모바일 데이터로 접속과 통화(사용자가 확인)
+
+다음은 **아직 확인하지 못했습니다.** [18번](#18-실제-운영-전-확인-순서) 순서로 확인하세요.
+
+- 실제 도메인으로 Let's Encrypt 인증서를 새로 받기와 갱신(443번 방식). 지금 인증서는 옛 서버에서 옮겨 온 것입니다
 - 10명 이상 동시 접속 부하 (50명은 보장하지 않음)
+- 백업과 복원 가운데 컨테이너 시험과 위 확인에 들지 않은 경우
 
 ## 18. 실제 운영 전 확인 순서
 
@@ -547,9 +582,9 @@ Node.js·LiveKit·Caddy·모델의 버전은 [server/linux/versions.env](../../s
 
    | 관찰 항목 | 보는 곳 | 기록 |
    | :--- | :--- | :--- |
-   | CPU 사용률(최고·평균) | DigitalOcean 제어판 Graphs, 서버의 `top` | 오래 80%를 넘는지 |
-   | 메모리 사용량 | 제어판 Graphs, `free -h` | 남은 메모리, 스왑 사용 여부 |
-   | 전송량 | 제어판 Bandwidth | 1시간당 GB → [2번](#데이터-전송량트래픽-어림-계산)의 1인 2.7GB 가정과 비교 |
+   | CPU 사용률(최고·평균) | 서버의 `top` (Contabo 제어판에는 그래프가 없음) | 오래 80%를 넘는지 |
+   | 메모리 사용량 | 서버의 `free -h` | 남은 메모리, 스왑 사용 여부 |
+   | 전송량 | 서버의 `ip -s link` (방송 앞뒤 TX 바이트 차이) | 1시간당 GB → [2번](#데이터-전송량트래픽-어림-계산)의 1인 2.7GB 가정과 비교 |
    | 끊김·지연 | 참가자 체감, `sudo dolivectl logs livekit` | 소리 끊김·화면 멈춤 시각, 다시 들어온 사람 수 |
    | 글 읽기 대기 | 실제 방송 중 체감 | 입력 뒤 읽기까지 걸린 시간 |
    | 프로그램 재시작 | `sudo dolivectl status`, `sudo dolivectl logs` | 방송 중 자동 재시작이 있었는지 |
