@@ -334,7 +334,7 @@ sudo rm -rf /root/dolive-move
 - 한 번 실패로 바꾸지 않고 같은 결과가 두 번(약 2분) 이어지면 바꿉니다. 문제가 생기면 자동 사건이 열리고, 모두 정상이 되면 '해결'로 닫힙니다.
 - 웹이 3분 넘게 꺼져 있었으면 다시 켤 때 그 시간을 웹 화면·채팅·글 읽기 장애로 적습니다. 1~2분 안에 다시 켜진 것은 세지 않습니다. `dolivectl update`는 웹을 끈 채 몇 분 동안 다시 만들므로, **업데이트 전에 아래 메모에 점검 시간을 적어 두면** 그 시간을 장애가 아니라 점검으로 셉니다.
 - 가동률은 Statuspage 방식으로 (장애 분 + 느림 분 × 0.3)을 뺀 값입니다. 점검 시간은 빼지 않습니다.
-- 기록은 `/opt/dolive/server/config/status-history.json`에 웹이 씁니다. 손으로 고치지 않습니다. 백업에는 들어가지 않으며, 지워지면 그날부터 다시 쌓입니다.
+- 기록은 `/opt/dolive/server/config/status-history.json`에 웹이 씁니다. 손으로 고치지 않습니다. 백업에 함께 들어가며, 지워지면 그날부터 다시 쌓입니다.
 
 운영자가 알릴 사건과 점검 예정은 `status-notes.json`에 적습니다. 예시는 `server/linux/status-notes.example.json`입니다. 다시 켤 필요 없이 다음 요청부터 보입니다.
 
@@ -386,9 +386,10 @@ sudo -u dolive nano /opt/dolive/server/config/status-notes.json
 sudo dolivectl backup
 ```
 
-`/var/backups/dolive/dolive-backup-날짜-시각.tar.gz`가 생깁니다. 들어가는 것: 설정 파일(`/etc/dolive/dolive.env`), 방송 목록, 운영진, 옮겨 온 `.env.local`, 도름스 연동 메타데이터(`.dorms-login.json`, 있으면 `.dorms-login` 폴더), Caddy 인증서·ACME 계정. 모델까지 넣으려면 `--with-models`를 붙입니다(약 400MB).
+`/var/backups/dolive/dolive-backup-날짜-시각.tar.gz`가 생깁니다. 들어가는 것: 설정 파일(`/etc/dolive/dolive.env`), 방송 목록, 운영진, 옮겨 온 `.env.local`, 도름스 연동 메타데이터(`.dorms-login.json`, 있으면 `.dorms-login` 폴더), 연수 방 기록(`yeonsu-rooms.json`), 연수 참석 기록(`yeonsu-attendance` 폴더), 상태 페이지 기록과 운영자 메모(`status-history.json`, `status-notes.json`), Caddy 인증서·ACME 계정. 모델까지 넣으려면 `--with-models`를 붙입니다(약 400MB).
 
-- 백업에는 비밀값과 방 비밀번호가 있습니다. **서버 밖 개인 보관 장소로 옮기고**, 공개 링크·깃허브에 올리지 않습니다.
+- 백업에는 비밀값과 방 비밀번호, 연수 참석자 이름이 있습니다. **서버 밖 개인 보관 장소로 옮기고**, 공개 링크·깃허브에 올리지 않습니다.
+- 웹이 켜진 채 백업해도 됩니다. 웹이 쓰는 중인 임시 파일(`*.tmp`)은 담지 않습니다.
 - 백업 파일은 root만 읽을 수 있습니다(권한 600). root로 접속한다면 관리자 컴퓨터에서 `scp root@203.0.113.10:/var/backups/dolive/dolive-backup-*.tar.gz .`로 가져옵니다. 일반 계정이면 서버에서 `sudo cp /var/backups/dolive/파일이름 ~/ && sudo chown $USER ~/파일이름`로 복사해 가져온 뒤 서버의 복사본은 지웁니다.
 - 연달아 백업해도 이름이 겹치지 않고, 이미 있는 백업 파일을 덮어쓰지 않습니다. 백업 중 공간 부족 등으로 실패하면 `[실패]`로 끝나고 반쪽 파일을 남기지 않습니다.
 - 다른 폴더에 두려면 `sudo dolivectl backup /root/dolive-backups`처럼 전체 경로를 적습니다. 없는 폴더는 root 전용(700)으로 만들고, 이미 있는 폴더는 소유자·권한·다른 파일을 바꾸지 않습니다. DOLIVE 코드 폴더(`/opt/dolive`), `/etc`, `/var/lib/dolive`, `/tmp`처럼 서비스·시스템이 쓰거나 누구나 쓸 수 있는 폴더는 거절합니다.
@@ -403,6 +404,8 @@ sudo dolivectl restore /var/backups/dolive/dolive-backup-20261014-120000-000.tar
 
 복원은 지금 상태를 먼저 따로 백업한 뒤, 방송을 닫고 서버를 끄고 파일을 되돌리고 다시 켭니다. 끝에 `--no-start`를 붙이면 되돌린 뒤 켜지 않습니다(새 서버로 옮길 때). 되살린 설정 파일의 공인 IP가 이 서버에 없으면 고치라고 알려 줍니다.
 
+폴더(인증서, `.dorms-login`, `yeonsu-attendance`)는 백업 시점 그대로 바꿔 넣으므로 백업 뒤에 생긴 파일은 남지 않습니다. 백업에 없는 항목은 서버에 있는 것을 그대로 둡니다. 그래서 연수·출석·상태 기록이 들어가기 전에 만든 옛 백업을 되살려도 서버의 이 기록은 지워지지 않습니다(옛 백업 시점으로 돌아가지도 않습니다).
+
 ### 새 Droplet으로 옮기기
 
 옛 서버의 방송 목록·운영진·설정·인증서를 새 Droplet으로 옮기는 순서입니다. **새 IP와 DNS를 정하기 전에는 서버를 켜지 않습니다.** 옛 IP로 켜진 통화 서버가 잘못된 주소를 알려 주는 일을 막기 위해서입니다.
@@ -416,7 +419,7 @@ sudo dolivectl restore /var/backups/dolive/dolive-backup-20261014-120000-000.tar
    sudo /opt/dolive/scripts/linux/dolive-install.sh --no-start --domain 같은도메인 --public-ip 새IP
    ```
 
-5. 백업 파일을 새 Droplet에 올리고(예: `scp dolive-backup-….tar.gz root@새IP:/root/`) **켜지 않고** 되살립니다. 설정 파일·방송 목록·운영진·도름스 연동 파일·인증서가 돌아옵니다.
+5. 백업 파일을 새 Droplet에 올리고(예: `scp dolive-backup-….tar.gz root@새IP:/root/`) **켜지 않고** 되살립니다. 설정 파일·방송 목록·운영진·도름스 연동 파일·연수 방과 참석 기록·상태 페이지 기록과 메모·인증서가 돌아옵니다. 옛 서버의 `dolivectl`이 연수·출석·상태 기록을 백업에 넣기 전 판이면 이 기록은 백업에 없으니, 옛 서버의 `/opt/dolive/server/config/`에서 따로 옮깁니다.
 
    ```text
    sudo dolivectl restore /root/dolive-backup-….tar.gz --no-start
@@ -489,9 +492,9 @@ Node.js·LiveKit·Caddy·모델의 버전은 [server/linux/versions.env](../../s
 | `/opt/dolive` | DOLIVE 코드 (실행 계정 `dolive` 소유) |
 | `/etc/dolive/dolive.env` | 도메인·공인 IP·통화 키·도름스 설정 (root와 `dolive`만 읽음) |
 | `/opt/dolive/server/config/rooms.txt`, `staff.txt` | 방송 목록·운영진 (윈도우와 같은 형식) |
-| `/opt/dolive/server/config/yeonsu-rooms.json` | 도름스 연수 방 기록 (웹이 쓰고 지움) |
-| `/opt/dolive/server/config/yeonsu-attendance/` | 연수 참석 기록 (웹이 쓰고 30일 뒤 지움, 연 선생님만 봄) |
-| `/opt/dolive/server/config/status-history.json`, `status-notes.json` | 상태 페이지 기록(웹이 씀)·운영자 메모(사건·점검 예정) |
+| `/opt/dolive/server/config/yeonsu-rooms.json` | 도름스 연수 방 기록 (웹이 쓰고 지움, 백업에 들어감) |
+| `/opt/dolive/server/config/yeonsu-attendance/` | 연수 참석 기록 (웹이 쓰고 30일 뒤 지움, 연 선생님만 봄, 백업에 들어감) |
+| `/opt/dolive/server/config/status-history.json`, `status-notes.json` | 상태 페이지 기록(웹이 씀)·운영자 메모(사건·점검 예정), 백업에 들어감 |
 | `/opt/dolive/apps/web/models/supertonic` | 글 읽기 모델 |
 | `/opt/dolive/server/bin` | 받은 Node.js·LiveKit·Caddy (버전 기록 `.versions`) |
 | `/var/lib/private/dolive-caddy` | HTTPS 인증서·ACME 계정 (지우면 인증서를 새로 받음) |
