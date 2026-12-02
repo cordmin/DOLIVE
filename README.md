@@ -137,6 +137,8 @@ npm --prefix apps/web run build
 
 루트 `.env.local`의 `DIGITALOCEAN_API_KEY`는 관리자 컴퓨터에서 공식 명령 도구 doctl로 옛 DigitalOcean 자원(2026-12-02까지 쓰던 서버)을 정리할 때 사용하는 값입니다. 지금 운영 서버(Contabo)에는 쓰지 않습니다. 웹 앱이나 브라우저로 보내지 않습니다. doctl은 이 파일을 자동으로 읽지 않으며 실행할 때만 `DIGITALOCEAN_ACCESS_TOKEN`으로 전달합니다. API 키와 서버 접속용 SSH 열쇠는 서로 다릅니다.
 
+지금 운영 서버(Contabo)는 관리자 컴퓨터에서 공식 명령 도구 `cntb`로 상태를 봅니다. Contabo API 자격(네 값)은 `cntb config set-credentials`가 관리자 컴퓨터의 `~/.cntb.yaml`에 저장하며, 이 파일과 값은 저장소나 `.env.local`에 넣지 않습니다.
+
 ## 폴더와 문서
 
 | 위치 | 내용 |

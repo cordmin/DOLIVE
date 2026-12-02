@@ -95,7 +95,7 @@ IP3=198.51.100.3 IP4=198.51.100.4
 EXTRA_IPS="$IP3"
 PUB=$IP # DNS(여기서는 /etc/hosts)가 가리키는 공인 IP
 set_net() {
-  # DigitalOcean cloud-init 과 같은 /etc/hosts (localhost 가 127.0.0.1 과 ::1 둘 다). 시험 도메인은 PUB.
+  # 클라우드 이미지의 cloud-init 과 같은 /etc/hosts (localhost 가 127.0.0.1 과 ::1 둘 다). 시험 도메인은 PUB.
   # 안전장치: 공개 ACME 발급처 이름은 이 컨테이너 안에서 닿지 않는 주소로 돌린다 (시험은 내부 인증서만 씀)
   dx "printf '127.0.1.1 dolive-droplet\n127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n$PUB $DOMAIN\n127.0.0.9 acme-v02.api.letsencrypt.org acme-staging-v02.api.letsencrypt.org acme.zerossl.com\n' > /etc/hosts"
   # IPv6 를 켠 드롭릿처럼 전역 IPv6 주소를 하나 둔다 (문서용 주소 2001:db8::/32). 그래야 localhost 가 ::1 로도 풀린다
