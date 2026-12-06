@@ -20,11 +20,15 @@ export function dropRoom(room: string) {
   store.messages.delete(room);
 }
 
+const voiceLeave = (room: string) =>
+  (globalThis as { doliveVoice?: { leave?: (room: string) => Promise<void> } }).doliveVoice?.leave?.(room) ?? Promise.resolve();
+
 // 통화 서버에 확인한다. 읽어 주는 참여자만 남아 있어도 빈 방으로 본다.
 export async function clearEmptyRoom(room: string) {
   const people = await rooms.listParticipants(room);
   if (people.some((p) => p.identity !== VOICE_BOT)) return false;
   dropRoom(room);
+  await voiceLeave(room).catch(() => {});
   if (people.some((p) => p.identity === VOICE_BOT)) await rooms.removeParticipant(room, VOICE_BOT).catch(() => {});
   return true;
 }
@@ -33,6 +37,7 @@ export async function clearEmptyRoom(room: string) {
 // 안에 있던 사람은 '방이 닫혔다'는 이유로 바로 끊기고 "방송이 끝났어요"를 본다 (app/room/page.tsx)
 export async function endRoom(room: string) {
   dropRoom(room);
+  await voiceLeave(room).catch(() => {});
   await rooms.deleteRoom(room).catch(() => {}); // 방이 이미 없어도 괜찮다
 }
 function dropImage(id: string) {

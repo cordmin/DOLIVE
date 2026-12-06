@@ -29,6 +29,7 @@ function loadVoice(opts = {}) {
   const createdSources = [];
   const createdRooms = [];
   const ttsNotes = [];
+  const events = [];
   let activeSynth = 0;
   let maxActiveSynth = 0;
   let failNextPreview = opts.failFirstSynth ?? false;
@@ -36,6 +37,7 @@ function loadVoice(opts = {}) {
   class MockRoom extends EventEmitter {
     constructor() {
       super();
+      this.isConnected = false;
       this.disconnected = false;
       this.attributesHistory = [];
       this.localParticipant = {
@@ -44,14 +46,23 @@ function loadVoice(opts = {}) {
         },
         publishTrack: async () => {
           if (opts.failPublish) throw new Error("publish failed");
+          return { sid: "TR_voice" };
+        },
+        unpublishTrack: async (sid, stop) => {
+          events.push(`unpublishTrack:${sid}:${stop}`);
         },
       };
       createdRooms.push(this);
     }
-    async connect() {}
+    async connect() {
+      this.isConnected = true;
+    }
     async disconnect() {
+      if (!this.isConnected && this.disconnected) return;
+      this.isConnected = false;
       if (this.disconnected) return;
       this.disconnected = true;
+      events.push("room.disconnect");
       this.emit("disconnected");
     }
   }
@@ -61,8 +72,12 @@ function loadVoice(opts = {}) {
       this.sampleRate = rate;
       this.numChannels = channels;
       this.closed = false;
+      this.cleared = false;
       this.frames = 0;
       createdSources.push(this);
+    }
+    clearQueue() {
+      this.cleared = true;
     }
     async captureFrame() {
       if (this.closed) throw new Error("AudioSource is closed");
@@ -73,7 +88,9 @@ function loadVoice(opts = {}) {
       if (opts.playoutDelayMs) await new Promise((r) => setTimeout(r, opts.playoutDelayMs));
     }
     async close() {
+      if (this.closed) return;
       this.closed = true;
+      events.push("source.close");
     }
   }
 
@@ -90,7 +107,10 @@ function loadVoice(opts = {}) {
     }
     async close(closeSource = true) {
       this.closeCalls.push(closeSource);
-      this.closed = true;
+      if (!this.closed) {
+        this.closed = true;
+        events.push(`track.close:${closeSource}`);
+      }
       if (closeSource && this.source) await this.source.close();
     }
   }
@@ -206,6 +226,8 @@ function loadVoice(opts = {}) {
     createdSources,
     createdRooms,
     ttsNotes,
+    events,
+    sandbox,
     getMaxActiveSynth: () => maxActiveSynth,
   };
 }
@@ -291,4 +313,31 @@ test("방이 닫히거나 빈 방이면 대기 중인 합성 작업을 건너뛴
   env.messages.delete("room-a"); // 방 종료로 history 변경
   await Promise.all([p1, p2]);
   assert.equal(env.calls.some((c) => c.text.includes("건너뛸")), false);
+});
+
+test("leave() 가 unpublishTrack → track.close(true) → room.disconnect() 순서로 정리하고 중복 호출에도 안전하다", async () => {
+  const env = loadVoice();
+  await env.voice.say("room-a", "안녕.", "F2");
+  assert.equal(env.sandbox.doliveVoice.leave, env.voice.leave);
+  await env.voice.leave("room-a");
+  await env.voice.leave("room-a"); // 중복 호출
+
+  assert.deepEqual(env.events, [
+    "unpublishTrack:TR_voice:true",
+    "track.close:true",
+    "source.close",
+    "room.disconnect",
+  ]);
+  assert.equal(env.sandbox.doliveVoice.rooms.has("room-a"), false);
+});
+
+test("재생 중에 leave() 가 불려도 AudioSource is closed 에러 없이 멈춘다", async () => {
+  const env = loadVoice({ frameDelayMs: 25, synthDelayMs: 5 });
+  const speaking = env.voice.say("room-a", "길게 읽는 문장입니다.", "F2");
+  await new Promise((r) => setTimeout(r, 1080)); // fresh=1000ms 대기 직후 첫 captureFrame 진행 중
+  env.messages.delete("room-a");
+  await env.voice.leave("room-a");
+  await speaking; // throw 없이 정상 종료
+  assert.equal(env.createdSources[0].closed, true);
+  assert.equal(env.createdRooms[0].disconnected, true);
 });

@@ -21,6 +21,7 @@ const DIR = path.join(process.cwd(), "models", "supertonic");
 const TTS_SESSION = { intraOpNumThreads: 2, interOpNumThreads: 1 };
 
 type Tts = { sampleRate: number; call(text: string, lang: string, style: unknown, steps: number, speed: number): Promise<{ wav: Float32Array | number[] }> };
+type RoomEntry = { ready: Promise<{ room: Room; source: AudioSource; isClosed: () => boolean }>; leave: () => Promise<void> };
 type Voice = {
   tts: Promise<{ tts: Tts }>;
   styles?: Map<string, unknown>; // 목소리 파일. 처음 쓸 때 읽어 둔다
@@ -28,7 +29,8 @@ type Voice = {
   synth: Promise<unknown>; // ONNX 소리 만들기 줄 (방 읽기와 다시 듣기가 동시에 ONNX 를 돌려 CPU 가 겹쳐 굶지 않게 한 번에 하나씩)
   replays: Promise<unknown>; // 다시 듣기 줄
   previews?: Map<string, Promise<Uint8Array>>; // 목소리 미리 듣기("안녕하세요.") 고정 문구 WAV 캐시
-  rooms: Map<string, Promise<{ room: Room; source: AudioSource }>>; // 방 이름 → 그 방에 들어간 "음성" 참여자
+  rooms: Map<string, RoomEntry>; // 방 이름 → 그 방에 들어간 "음성" 참여자
+  leave?: (name: string) => Promise<void>;
 };
 
 // 개발 중 코드를 고쳐 다시 읽혀도 모델을 또 올리거나 방에 두 번 들어가지 않게 globalThis 에 둔다
@@ -123,63 +125,97 @@ const synth = (text: string, id: string) => queueSynth(() => synthRaw(text, id))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 
 // 방에 소리 흘려보내기. 실제 소리 길이만큼 시간이 걸린다 (소리 통로가 1초어치만 쌓아 두고 기다린다)
-async function push(source: AudioSource, pcm: Int16Array, rate: number) {
+async function push(source: AudioSource, pcm: Int16Array, rate: number, stop: () => boolean) {
   const step = rate / 10; // 0.1초씩 넣는다
   for (let i = 0; i < pcm.length; i += step) {
+    if (stop()) return;
     // subarray 는 안 된다: rtc-node 가 조각의 시작 위치를 무시하고 늘 맨 앞(무음)을 보낸다. slice 로 따로 복사한다
     const part = pcm.slice(i, i + step);
-    await source.captureFrame(new AudioFrame(part, rate, 1, part.length));
+    try {
+      await source.captureFrame(new AudioFrame(part, rate, 1, part.length));
+    } catch (e) {
+      if (stop()) return;
+      throw e;
+    }
   }
 }
 
 // 그 방에서 처음 말할 때 들어가서 계속 머문다. 방 서버가 꺼졌다 켜지거나 방송이 닫히면 다음에 말할 때 다시 들어간다.
 function join(name: string, sampleRate: number) {
   const joined = voice.rooms.get(name);
-  if (joined) return joined;
-  // 방에서 나오면 트랙과 소리 통로(track.close(true) → AudioSource.close)까지 함께 닫는다.
-  // AudioSource 만 닫으면 LocalAudioTrack 의 Rust FFI 참조가 남아 캡처 스레드가 빈 방에서도 계속 돈다.
+  if (joined) return joined.ready;
+  // 방에서 나오면 클라이언트 측에서 unpublishTrack → track.close(true) → room.disconnect() 순으로 먼저 닫는다.
+  // 서버(removeParticipant)가 먼저 끊으면 rtc-node Rust FFI 의 AudioSourceCapt 스레드가 프로세스에 남는다.
   let openRoom: Room | undefined;
   let openSource: AudioSource | undefined;
   let openTrack: LocalAudioTrack | undefined;
+  let openPubSid: string | undefined;
   let closed = false;
-  const entry: { joining?: Promise<{ room: Room; source: AudioSource }> } = {};
+  let closing: Promise<void> | undefined;
+  const entry: Partial<RoomEntry> = {};
   const shut = () => {
-    if (closed) return;
     closed = true;
-    if (entry.joining && voice.rooms.get(name) === entry.joining) voice.rooms.delete(name);
-    const track = openTrack;
-    const source = openSource;
-    const room = openRoom;
-    openTrack = undefined;
-    openSource = undefined;
-    openRoom = undefined;
-    if (track) void track.close(true).catch(() => {});
-    else if (source) void source.close().catch(() => {});
-    if (room) void room.disconnect().catch(() => {});
+    return (closing ??= (async () => {
+      if (voice.rooms.get(name) === entry) voice.rooms.delete(name);
+      const track = openTrack;
+      const source = openSource;
+      const room = openRoom;
+      const pubSid = openPubSid;
+      openTrack = undefined;
+      openSource = undefined;
+      openRoom = undefined;
+      openPubSid = undefined;
+      try {
+        source?.clearQueue?.();
+      } catch {}
+      if (room?.isConnected && pubSid && room.localParticipant) {
+        await room.localParticipant.unpublishTrack(pubSid, true).catch(() => {});
+      }
+      if (track) await track.close(true).catch(() => {});
+      else if (source) await source.close().catch(() => {});
+      if (room) await room.disconnect().catch(() => {});
+    })());
   };
-  const joining = (entry.joining = (async () => {
+  const ready = (async () => {
     const at = new AccessToken(process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET, { identity: VOICE_BOT, name: "음성" });
     at.addGrant({ roomJoin: true, room: name, canPublish: true, canSubscribe: false, canPublishData: false, canUpdateOwnMetadata: true });
     const room = new Room();
     openRoom = room;
-    room.on(RoomEvent.Disconnected, shut);
+    room.on(RoomEvent.Disconnected, () => void shut());
     await room.connect("ws://localhost:7880", await at.toJwt(), { autoSubscribe: false, dynacast: false });
-    if (closed) throw new Error("Room closed while joining");
+    if (closed) {
+      await room.disconnect().catch(() => {});
+      throw new Error("Room closed while joining");
+    }
     const source = new AudioSource(sampleRate, 1);
     openSource = source;
     const opts = new TrackPublishOptions();
     opts.source = TrackSource.SOURCE_MICROPHONE;
     const track = LocalAudioTrack.createAudioTrack("voice", source);
     openTrack = track;
-    await room.localParticipant!.publishTrack(track, opts);
-    return { room, source };
+    const pub = await room.localParticipant!.publishTrack(track, opts);
+    openPubSid = pub?.sid;
+    if (closed) {
+      await shut();
+      throw new Error("Room closed while joining");
+    }
+    return { room, source, isClosed: () => closed };
   })().catch((e) => {
-    shut();
+    void shut();
     throw e;
-  }));
-  voice.rooms.set(name, joining);
-  return joining;
+  });
+  entry.ready = ready;
+  entry.leave = shut;
+  voice.rooms.set(name, entry as RoomEntry);
+  return ready;
 }
+
+// 빈 방이나 종료된 방에서 서버가 내보내기 전에 음성 참여자가 직접 퇴장해 캡처 스레드 누수를 막는다
+export async function leave(name: string) {
+  const entry = voice.rooms.get(name);
+  if (entry) await entry.leave();
+}
+voice.leave = leave;
 
 // 한 줄로 서서 차례대로 말한다 (두 사람이 같이 보내도 소리가 겹치지 않게).
 // 빨리 들리게: 읽는다는 신호(VOICE_ON)는 소리를 만들기 전에 먼저 보내서 배경음악 줄이기가 만드는 시간과 겹치게 하고,
@@ -200,8 +236,18 @@ export function say(name: string, text: string, id: string) {
       if (ended() || !(await rooms.listParticipants(name)).some((p) => p.identity !== VOICE_BOT)) return;
       const rate = tts.sampleRate;
       const fresh = !voice.rooms.has(name);
-      const { room, source } = await join(name, rate);
-      if (ended()) { await room.disconnect(); return; }
+      const joined = await join(name, rate).catch((e) => {
+        if (ended() || cancelled) return null;
+        if (e instanceof Error && e.message === "Room closed while joining") return null;
+        throw e;
+      });
+      if (!joined) return;
+      const { room, source, isClosed } = joined;
+      const stop = () => ended() || isClosed();
+      if (stop()) {
+        await leave(name);
+        return;
+      }
       const me = room.localParticipant!;
       // 방에 막 들어왔으면 사람들이 새 소리를 받기 시작할 때까지 첫 소리를 기다린다
       // ponytail: 1초는 어림값. 서버를 켜고 첫 음성의 첫 마디가 잘리면 늘리기
@@ -211,15 +257,18 @@ export function say(name: string, text: string, id: string) {
       try {
         for (let i = 0; i < prefetched.length; i++) {
           const res = await prefetched[i];
-          if (!res || ended()) break;
+          if (!res || stop()) break;
           await sleep(ready - Date.now());
-          await push(source, res.pcm, rate);
-          if (i + 1 < prefetched.length) await push(source, new Int16Array(rate * 0.25), rate); // 문장 사이 쉼
+          if (stop()) break;
+          await push(source, res.pcm, rate, stop);
+          if (i + 1 < prefetched.length && !stop()) await push(source, new Int16Array(rate * 0.25), rate, stop); // 문장 사이 쉼
         }
-        await source.waitForPlayout();
-        await sleep(200); // 듣는 쪽에서 끝까지 다 나온 뒤에 다음 사람 글로 넘어간다 (보낸 사람에게 끝이 새지 않게)
+        if (!stop()) {
+          await source.waitForPlayout();
+          if (!stop()) await sleep(200); // 듣는 쪽에서 끝까지 다 나온 뒤에 다음 사람 글로 넘어간다 (보낸 사람에게 끝이 새지 않게)
+        }
       } finally {
-        await me.setAttributes({ [VOICE_ON]: "" }).catch(() => {}); // 실패해도 배경음악이 줄어든 채로 남지 않게
+        if (room.isConnected) await me.setAttributes({ [VOICE_ON]: "" }).catch(() => {}); // 실패해도 배경음악이 줄어든 채로 남지 않게
       }
     } finally {
       cancelled = true;
