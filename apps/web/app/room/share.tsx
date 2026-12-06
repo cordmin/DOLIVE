@@ -1,5 +1,5 @@
 import { useDataChannel, useLocalParticipant, useLocalParticipantPermissions, useRoomContext } from "@livekit/components-react";
-import { ScreenSharePresets, RoomEvent, Track, type Participant, type RemoteParticipant, type RemoteTrackPublication } from "livekit-client";
+import { RoomEvent, ScreenSharePresets, Track, VideoPreset, type Participant, type RemoteParticipant, type RemoteTrackPublication } from "livekit-client";
 import { useEffect, useState, type ReactNode } from "react";
 import { Knob } from "@/components/Knob";
 import { VOICE_BOT, VOICE_ON } from "@/lib/dolive";
@@ -8,21 +8,20 @@ import { CameraKnob } from "./camera";
 import { TtsButton } from "./tts";
 import { MicrophoneKnob } from "./microphone";
 
-// 화면공유는 1080p30(풀HD)을 맨 위로, 그 아래 720p30과 360p15를 같이 보낸다.
+// 화면공유는 1080p30(풀HD)을 맨 위로, 그 아래 720p20과 360p15를 같이 보낸다.
 // 보는 사람 인터넷이 느려서 끊기거나 보는 칸이 작으면 서버가 그 사람에게만 아래 화질로 바꿔 보낸다.
 // 한 영상에 보낼 수 있는 화질은 모두 세 겹까지다 (livekit-client 의 videoRids q·h·f:
 // computeVideoEncodings 가 [낮음, 중간, 원본] 세 개만 쓰고 나머지는 버린다).
 // 그래서 720p30 과 720p15 를 같이 넣을 수 없다 (해상도가 같아 겹으로 나뉘지도 않는다).
-// 중간을 720p15(1.5Mbps)로 바꾸려면 아래 mid 한 줄만 고친다.
-// 올리는 쪽(공유하는 PC)은 세 겹을 같이 보낼 때 약 7.4Mbps 를 올려야 한다.
+// 올리는 쪽(공유하는 PC)은 세 겹을 같이 보낼 때 약 4.9Mbps 를 올려야 한다 (1080p30 3Mbps + 720p20 1.5Mbps + 360p15 0.4Mbps).
 // 아무도 보지 않는 겹은 dynacast(page.tsx)가 멈추므로 평소에는 그만큼 들지 않는다.
 const QUALITY = {
-  top: ScreenSharePresets.h1080fps30, // 1920x1080, 1초 30장, 5Mbps
-  mid: ScreenSharePresets.h720fps30, // 1280x720, 1초 30장, 2Mbps
+  top: new VideoPreset(1920, 1080, 3_000_000, 30), // 1920x1080, 1초 30장, 3Mbps
+  mid: new VideoPreset(1280, 720, 1_500_000, 20), // 1280x720, 1초 20장, 1.5Mbps
   low: ScreenSharePresets.h360fps15, // 640x360, 1초 15장, 0.4Mbps
 };
-// 송출자 컴퓨터가 약하면(CPU 4개 이하 또는 메모리 4GB 이하) 공유를 시작할 때 맨 위를 720p30 으로, 겹을 둘(720p·360p)로 줄인다.
-// 브라우저는 겹마다 따로 압축해서 겹 수와 크기가 컴퓨터 부담을 가장 크게 좌우한다. 공유 중에 버벅이면 status.tsx 가 프레임을 줄인다
+// 송출자 컴퓨터가 약하면(CPU 4개 이하 또는 메모리 4GB 이하) 공유를 시작할 때 맨 위를 720p20 으로, 겹을 둘(720p·360p)로 줄인다.
+// 브라우저는 겹마다 따로 압축해서 겹 수와 크기가 컴퓨터 부담을 가장 크게 좌우한다. 공유 중에 버벅이면 share-report.ts 가 프레임과 화질 속도를 줄인다
 // 크롬은 메모리를 0.5·1·2·4·8GB 중 하나로만 알려 준다 (8 이상도 8)
 export const deviceMemory = () => (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
 const pickQuality = () =>
@@ -188,7 +187,7 @@ export function MediaControls({ asked, requestShare, token, record }: { asked: b
               selfBrowserSurface: "exclude", // 이 탭은 목록에서 뺀다 (화면 속 화면이 끝없이 비치는 것 방지)
               systemAudio: "include", // '전체 화면'에서 '시스템 오디오와 공유'를 늘 보여 준다 (켜짐이 기본)
             },
-            { screenShareEncoding: q.top.encoding, screenShareSimulcastLayers: q.layers },
+            { screenShareEncoding: q.top.encoding, screenShareSimulcastLayers: q.layers, degradationPreference: "maintain-resolution" },
           );
         },
         "화면공유",

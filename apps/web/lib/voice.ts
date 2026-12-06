@@ -20,12 +20,14 @@ const DIR = path.join(process.cwd(), "models", "supertonic");
 // 다음 문장을 미리 만들어 두므로(say) 늘어난 시간은 듣는 쪽에 드러나지 않는다.
 const TTS_SESSION = { intraOpNumThreads: 2, interOpNumThreads: 1 };
 
-type Tts = { sampleRate: number; call(text: string, lang: string, style: unknown, steps: number, speed: number): Promise<{ wav: number[] }> };
+type Tts = { sampleRate: number; call(text: string, lang: string, style: unknown, steps: number, speed: number): Promise<{ wav: Float32Array | number[] }> };
 type Voice = {
   tts: Promise<{ tts: Tts }>;
   styles?: Map<string, unknown>; // 목소리 파일. 처음 쓸 때 읽어 둔다
   line: Promise<void>; // 방에 말하기 줄 (ponytail: 모든 방송이 한 줄. 두 방송에서 같이 말하면 차례를 기다린다. 막히면 방마다 줄을 따로)
+  synth: Promise<unknown>; // ONNX 소리 만들기 줄 (방 읽기와 다시 듣기가 동시에 ONNX 를 돌려 CPU 가 겹쳐 굶지 않게 한 번에 하나씩)
   replays: Promise<unknown>; // 다시 듣기 줄
+  previews?: Map<string, Promise<Uint8Array>>; // 목소리 미리 듣기("안녕하세요.") 고정 문구 WAV 캐시
   rooms: Map<string, Promise<{ room: Room; source: AudioSource }>>; // 방 이름 → 그 방에 들어간 "음성" 참여자
 };
 
@@ -34,9 +36,17 @@ const g = globalThis as unknown as { doliveVoice?: Voice };
 const voice: Voice = (g.doliveVoice ??= {
   tts: (async () => ({ tts: (await loadTextToSpeech(DIR, false, TTS_SESSION)) as Tts }))(),
   line: Promise.resolve(),
+  synth: Promise.resolve(),
   replays: Promise.resolve(),
   rooms: new Map(),
 });
+
+function queueSynth<T>(fn: () => Promise<T>): Promise<T> {
+  const base = (voice.synth ??= Promise.resolve());
+  const task = base.then(fn);
+  voice.synth = task.catch(() => {});
+  return task;
+}
 
 // 목록에 없는 목소리(예전에 지운 목소리로 읽은 글 다시 듣기 등)는 첫 목소리로
 const voiceOf = (id: string) => VOICES.find((v) => v.id === id) ?? VOICES[0];
@@ -79,7 +89,7 @@ const DRIVE = 0;
 
 // 글을 읽어서 16비트 소리로. 앞뒤에 붙어 나오는 무음(앞 0.4초, 뒤 0.5초쯤)은 잘라서 바로 말이 시작되게 한다
 // 만드는 데 걸린 시간과 실패는 상태 페이지(lib/status.ts)에 알린다. 모델을 처음 올리는 시간은 빼고 잰다
-async function synth(text: string, id: string) {
+async function synthRaw(text: string, id: string) {
   const { tts } = await voice.tts.catch((e) => {
     noteTts(0, false);
     throw e;
@@ -95,7 +105,7 @@ async function synth(text: string, id: string) {
   ).wav;
   noteTts(Date.now() - began, true);
   const rate = tts.sampleRate;
-  const wav = pitch === 1 ? raw : repitch(raw, pitch);
+  const wav = pitch === 1 ? (raw instanceof Float32Array ? raw : Float32Array.from(raw)) : repitch(raw, pitch);
   const loud = (v: number) => Math.abs(v) > 0.03;
   const start = Math.max(0, wav.findIndex(loud) - rate * 0.05); // 말 시작 0.05초 전부터
   const end = Math.min(wav.length, wav.findLastIndex(loud) + rate * 0.15); // 말 끝 0.15초 뒤까지
@@ -107,6 +117,8 @@ async function synth(text: string, id: string) {
   const pcm = Int16Array.from(part, (s) => Math.max(-1, Math.min(1, squash(s * gain))) * 32767);
   return { rate, pcm };
 }
+
+const synth = (text: string, id: string) => queueSynth(() => synthRaw(text, id));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 
@@ -124,70 +136,93 @@ async function push(source: AudioSource, pcm: Int16Array, rate: number) {
 function join(name: string, sampleRate: number) {
   const joined = voice.rooms.get(name);
   if (joined) return joined;
-  // 방에서 나오면 소리 통로(AudioSource)까지 닫는다. 닫지 않으면 rtc-node 의 소리 담기 스레드가
-  // 빈 방에서도 계속 돌며 무음을 압축해 CPU를 먹는다 (통화 서버가 패킷을 제때 못 보내는 원인)
-  let open: AudioSource | undefined;
+  // 방에서 나오면 트랙과 소리 통로(track.close(true) → AudioSource.close)까지 함께 닫는다.
+  // AudioSource 만 닫으면 LocalAudioTrack 의 Rust FFI 참조가 남아 캡처 스레드가 빈 방에서도 계속 돈다.
+  let openRoom: Room | undefined;
+  let openSource: AudioSource | undefined;
+  let openTrack: LocalAudioTrack | undefined;
+  let closed = false;
+  const entry: { joining?: Promise<{ room: Room; source: AudioSource }> } = {};
   const shut = () => {
-    voice.rooms.delete(name);
-    const closing = open;
-    open = undefined;
-    if (closing) void closing.close().catch(() => {});
+    if (closed) return;
+    closed = true;
+    if (entry.joining && voice.rooms.get(name) === entry.joining) voice.rooms.delete(name);
+    const track = openTrack;
+    const source = openSource;
+    const room = openRoom;
+    openTrack = undefined;
+    openSource = undefined;
+    openRoom = undefined;
+    if (track) void track.close(true).catch(() => {});
+    else if (source) void source.close().catch(() => {});
+    if (room) void room.disconnect().catch(() => {});
   };
-  const joining = (async () => {
+  const joining = (entry.joining = (async () => {
     const at = new AccessToken(process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET, { identity: VOICE_BOT, name: "음성" });
     at.addGrant({ roomJoin: true, room: name, canPublish: true, canSubscribe: false, canPublishData: false, canUpdateOwnMetadata: true });
     const room = new Room();
+    openRoom = room;
     room.on(RoomEvent.Disconnected, shut);
     await room.connect("ws://localhost:7880", await at.toJwt(), { autoSubscribe: false, dynacast: false });
+    if (closed) throw new Error("Room closed while joining");
     const source = new AudioSource(sampleRate, 1);
-    open = source;
+    openSource = source;
     const opts = new TrackPublishOptions();
     opts.source = TrackSource.SOURCE_MICROPHONE;
-    await room.localParticipant!.publishTrack(LocalAudioTrack.createAudioTrack("voice", source), opts);
+    const track = LocalAudioTrack.createAudioTrack("voice", source);
+    openTrack = track;
+    await room.localParticipant!.publishTrack(track, opts);
     return { room, source };
   })().catch((e) => {
     shut();
     throw e;
-  });
+  }));
   voice.rooms.set(name, joining);
   return joining;
 }
 
 // 한 줄로 서서 차례대로 말한다 (두 사람이 같이 보내도 소리가 겹치지 않게).
 // 빨리 들리게: 읽는다는 신호(VOICE_ON)는 소리를 만들기 전에 먼저 보내서 배경음악 줄이기가 만드는 시간과 겹치게 하고,
-// 문장이 여럿이면 첫 문장을 흘려보내는 동안 다음 문장을 만든다
+// 앞 문장·앞 사람 글을 흘려보내는 동안 다음 문장과 다음 대기 메시지도 미리 만들어 둔다
 export function say(name: string, text: string, id: string) {
   const history = chatOf(name);
   const ended = () => store.messages.get(name) !== history;
+  let cancelled = false;
+  const parts = text.match(/[^.!?。…]+[.!?。…]*\s*/g) ?? [text]; // 문장마다
+  const prefetched = parts.map((part) =>
+    queueSynth(() => (ended() || cancelled ? Promise.resolve(null) : synthRaw(part, id))),
+  );
+  for (const p of prefetched) void p.catch(() => {});
   const turn = voice.line.then(async () => {
-    if (ended()) return;
-    const { tts } = await voice.tts;
-    if (ended() || !(await rooms.listParticipants(name)).some((p) => p.identity !== VOICE_BOT)) return;
-    const rate = tts.sampleRate;
-    const fresh = !voice.rooms.has(name);
-    const { room, source } = await join(name, rate);
-    if (ended()) { await room.disconnect(); return; }
-    const me = room.localParticipant!;
-    // 방에 막 들어왔으면 사람들이 새 소리를 받기 시작할 때까지 첫 소리를 기다린다
-    // ponytail: 1초는 어림값. 서버를 켜고 첫 음성의 첫 마디가 잘리면 늘리기
-    const ready = Date.now() + (fresh ? 1000 : 0);
-    // VOICE_ON: 이제부터 읽는다고 알린다. 소리를 만드는 동안 방 사람들 화면이 배경음악을 미리 줄여 둔다
-    await me.setAttributes({ [VOICE_ON]: "1" });
     try {
-      const parts = text.match(/[^.!?。…]+[.!?。…]*\s*/g) ?? [text]; // 문장마다
-      let next = synth(parts[0], id);
-      for (let i = 0; i < parts.length; i++) {
-        const { pcm } = await next;
-        if (ended()) break;
-        if (i + 1 < parts.length) next = synth(parts[i + 1], id);
-        await sleep(ready - Date.now());
-        await push(source, pcm, rate);
-        if (i + 1 < parts.length) await push(source, new Int16Array(rate * 0.25), rate); // 문장 사이 쉼
+      if (ended()) return;
+      const { tts } = await voice.tts;
+      if (ended() || !(await rooms.listParticipants(name)).some((p) => p.identity !== VOICE_BOT)) return;
+      const rate = tts.sampleRate;
+      const fresh = !voice.rooms.has(name);
+      const { room, source } = await join(name, rate);
+      if (ended()) { await room.disconnect(); return; }
+      const me = room.localParticipant!;
+      // 방에 막 들어왔으면 사람들이 새 소리를 받기 시작할 때까지 첫 소리를 기다린다
+      // ponytail: 1초는 어림값. 서버를 켜고 첫 음성의 첫 마디가 잘리면 늘리기
+      const ready = Date.now() + (fresh ? 1000 : 0);
+      // VOICE_ON: 이제부터 읽는다고 알린다. 소리를 만드는 동안 방 사람들 화면이 배경음악을 미리 줄여 둔다
+      await me.setAttributes({ [VOICE_ON]: "1" });
+      try {
+        for (let i = 0; i < prefetched.length; i++) {
+          const res = await prefetched[i];
+          if (!res || ended()) break;
+          await sleep(ready - Date.now());
+          await push(source, res.pcm, rate);
+          if (i + 1 < prefetched.length) await push(source, new Int16Array(rate * 0.25), rate); // 문장 사이 쉼
+        }
+        await source.waitForPlayout();
+        await sleep(200); // 듣는 쪽에서 끝까지 다 나온 뒤에 다음 사람 글로 넘어간다 (보낸 사람에게 끝이 새지 않게)
+      } finally {
+        await me.setAttributes({ [VOICE_ON]: "" }).catch(() => {}); // 실패해도 배경음악이 줄어든 채로 남지 않게
       }
-      await source.waitForPlayout();
-      await sleep(200); // 듣는 쪽에서 끝까지 다 나온 뒤에 다음 사람 글로 넘어간다 (보낸 사람에게 끝이 새지 않게)
     } finally {
-      await me.setAttributes({ [VOICE_ON]: "" }).catch(() => {}); // 실패해도 배경음악이 줄어든 채로 남지 않게
+      cancelled = true;
     }
   });
   voice.line = turn.catch(() => {});
@@ -211,9 +246,23 @@ export function replay(text: string, id: string) {
     b.writeUInt16LE(16, 34); // 16비트
     b.write("data", 36);
     b.writeUInt32LE(pcm.byteLength, 40);
-    Buffer.from(pcm.buffer).copy(b, 44);
+    Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).copy(b, 44);
     return new Uint8Array(b);
   });
   voice.replays = turn.catch(() => {});
   return turn;
+}
+
+// 목소리 미리 듣기("안녕하세요.") 고정 문구는 4종뿐이므로 한 번 만든 WAV 를 메모리에 캐시한다
+export function preview(id: string) {
+  const key = voiceOf(id).id;
+  const cache = (voice.previews ??= new Map());
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const pending = replay("안녕하세요.", key).catch((e) => {
+    if (cache.get(key) === pending) cache.delete(key);
+    throw e;
+  });
+  cache.set(key, pending);
+  return pending;
 }

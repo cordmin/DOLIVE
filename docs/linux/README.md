@@ -106,7 +106,7 @@ Contabo 판매 화면은 전송량을 "Unlimited Traffic"(공정 사용 정책 �
 6. 통화용 UDP 버퍼 설정을 만듭니다. **설치 스크립트가 만들지 않으므로** 새 서버마다 손으로 만듭니다.
 
    ```text
-   printf 'net.core.rmem_max = 16777216\nnet.core.wmem_max = 16777216\nnet.core.netdev_max_backlog = 4096\n' | sudo tee /etc/sysctl.d/99-dolive-livekit.conf
+   printf 'net.core.rmem_default = 4194304\nnet.core.wmem_default = 4194304\nnet.core.rmem_max = 16777216\nnet.core.wmem_max = 16777216\nnet.core.netdev_max_backlog = 4096\n' | sudo tee /etc/sysctl.d/99-dolive-livekit.conf
    sudo sysctl --system
    ```
 

@@ -1,0 +1,294 @@
+// 실행: node tests/voice-cleanup.cjs (음성 트랙·스레드 정리, 합성 직렬화, 미리듣기 캐시, 다음 글 선행 합성 확인)
+const assert = require("node:assert/strict");
+const { test, after } = require("node:test");
+const { EventEmitter } = require("node:events");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+const rtc = require("@livekit/rtc-node");
+
+after(async () => {
+  await rtc.dispose().catch(() => {});
+});
+
+function transpile(file) {
+  return ts.transpileModule(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText;
+}
+
+function loadVoice(opts = {}) {
+  const doliveMod = { exports: {} };
+  vm.runInNewContext(transpile("lib/dolive.ts"), { exports: doliveMod.exports, module: doliveMod, require });
+
+  const messages = new Map([["room-a", []]]);
+  let participants = opts.participants ?? [{ identity: "user#1" }];
+  const calls = [];
+  const createdTracks = [];
+  const createdSources = [];
+  const createdRooms = [];
+  const ttsNotes = [];
+  let activeSynth = 0;
+  let maxActiveSynth = 0;
+  let failNextPreview = opts.failFirstSynth ?? false;
+
+  class MockRoom extends EventEmitter {
+    constructor() {
+      super();
+      this.disconnected = false;
+      this.attributesHistory = [];
+      this.localParticipant = {
+        setAttributes: async (attrs) => {
+          this.attributesHistory.push({ ...attrs });
+        },
+        publishTrack: async () => {
+          if (opts.failPublish) throw new Error("publish failed");
+        },
+      };
+      createdRooms.push(this);
+    }
+    async connect() {}
+    async disconnect() {
+      if (this.disconnected) return;
+      this.disconnected = true;
+      this.emit("disconnected");
+    }
+  }
+
+  class MockAudioSource {
+    constructor(rate, channels) {
+      this.sampleRate = rate;
+      this.numChannels = channels;
+      this.closed = false;
+      this.frames = 0;
+      createdSources.push(this);
+    }
+    async captureFrame() {
+      if (this.closed) throw new Error("AudioSource is closed");
+      this.frames++;
+      if (opts.frameDelayMs) await new Promise((r) => setTimeout(r, opts.frameDelayMs));
+    }
+    async waitForPlayout() {
+      if (opts.playoutDelayMs) await new Promise((r) => setTimeout(r, opts.playoutDelayMs));
+    }
+    async close() {
+      this.closed = true;
+    }
+  }
+
+  class MockLocalAudioTrack {
+    constructor(name, source) {
+      this.name = name;
+      this.source = source;
+      this.closed = false;
+      this.closeCalls = [];
+      createdTracks.push(this);
+    }
+    static createAudioTrack(name, source) {
+      return new MockLocalAudioTrack(name, source);
+    }
+    async close(closeSource = true) {
+      this.closeCalls.push(closeSource);
+      this.closed = true;
+      if (closeSource && this.source) await this.source.close();
+    }
+  }
+
+  class MockAudioFrame {
+    constructor(data, sampleRate, numChannels, samplesPerChannel) {
+      this.data = data;
+      this.sampleRate = sampleRate;
+      this.numChannels = numChannels;
+      this.samplesPerChannel = samplesPerChannel;
+    }
+  }
+
+  class MockTrackPublishOptions {}
+
+  const mockTts = {
+    sampleRate: 8000,
+    async call(text, lang, style, steps, speed) {
+      activeSynth++;
+      maxActiveSynth = Math.max(maxActiveSynth, activeSynth);
+      try {
+        calls.push({ text, lang, steps, speed, at: Date.now() });
+        if (opts.synthDelayMs) await new Promise((r) => setTimeout(r, opts.synthDelayMs));
+        if (failNextPreview) {
+          failNextPreview = false;
+          throw new Error("synth error");
+        }
+        const wav = new Float32Array(2400);
+        wav.fill(0.5, 400, 1600);
+        return { wav };
+      } finally {
+        activeSynth--;
+      }
+    },
+  };
+
+  const sandbox = {
+    exports: {},
+    module: { exports: {} },
+    globalThis: {},
+    process: { ...process, env: { ...process.env, LIVEKIT_API_KEY: "k", LIVEKIT_API_SECRET: "s" } },
+    Buffer,
+    Int16Array,
+    Float32Array,
+    Uint8Array,
+    Promise,
+    Map,
+    Set,
+    Math,
+    Date,
+    setTimeout,
+    clearTimeout,
+    console,
+    require: (name) => {
+      if (name === "node:path") return path;
+      if (name === "@livekit/rtc-node") {
+        return {
+          AudioFrame: MockAudioFrame,
+          AudioSource: MockAudioSource,
+          LocalAudioTrack: MockLocalAudioTrack,
+          Room: MockRoom,
+          RoomEvent: { Disconnected: "disconnected" },
+          TrackPublishOptions: MockTrackPublishOptions,
+          TrackSource: { SOURCE_MICROPHONE: 2 },
+        };
+      }
+      if (name === "livekit-server-sdk") {
+        return {
+          AccessToken: class {
+            addGrant() {}
+            async toJwt() { return "jwt"; }
+          },
+        };
+      }
+      if (name === "@/lib/dolive") return doliveMod.exports;
+      if (name === "@/lib/supertonic") {
+        return {
+          loadTextToSpeech: async () => mockTts,
+          loadVoiceStyle: () => ({}),
+        };
+      }
+      if (name === "@/lib/chat") {
+        return {
+          chatOf: (room) => messages.get(room) ?? [],
+          store: { messages },
+        };
+      }
+      if (name === "@/lib/server") {
+        return {
+          rooms: {
+            listParticipants: async () => participants,
+          },
+        };
+      }
+      if (name === "@/lib/status") {
+        return {
+          noteTts: (ms, ok) => ttsNotes.push({ ms, ok }),
+        };
+      }
+      return require(name);
+    },
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.module.exports = sandbox.exports;
+  vm.runInNewContext(transpile("lib/voice.ts"), sandbox, { filename: "lib/voice.ts" });
+
+  return {
+    voice: sandbox.module.exports,
+    messages,
+    setParticipants: (p) => { participants = p; },
+    calls,
+    createdTracks,
+    createdSources,
+    createdRooms,
+    ttsNotes,
+    getMaxActiveSynth: () => maxActiveSynth,
+  };
+}
+
+test("실제 LocalAudioTrack.close(true)가 AudioSource 와 캡처 스레드를 닫는다", async () => {
+  const source = new rtc.AudioSource(44100, 1);
+  const track = rtc.LocalAudioTrack.createAudioTrack("voice-test", source);
+  assert.equal(source.closed, false);
+  await track.close(true);
+  assert.equal(source.closed, true);
+  if (fs.existsSync("/proc/self/task")) {
+    await new Promise((r) => setTimeout(r, 80));
+    const names = fs.readdirSync("/proc/self/task").map((tid) => {
+      try { return fs.readFileSync(`/proc/self/task/${tid}/comm`, "utf8").trim(); } catch { return ""; }
+    });
+    assert.equal(names.some((n) => n.includes("AudioSourceCapt")), false);
+  }
+});
+
+test("방 연결이 끊기면 LocalAudioTrack.close(true) 로 소리와 트랙을 함께 닫고 중복 호출에도 안전하다", async () => {
+  const env = loadVoice();
+  await env.voice.say("room-a", "안녕.", "F2");
+  assert.equal(env.createdTracks.length, 1);
+  assert.equal(env.createdSources.length, 1);
+  assert.equal(env.createdSources[0].closed, false);
+
+  await env.createdRooms[0].disconnect();
+  env.createdRooms[0].emit("disconnected"); // 중복 발생
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(env.createdTracks[0].closed, true);
+  assert.deepEqual(env.createdTracks[0].closeCalls, [true]);
+  assert.equal(env.createdSources[0].closed, true);
+});
+
+test("publishTrack 실패 시에도 트랙과 방 연결을 함께 정리한다", async () => {
+  const env = loadVoice({ failPublish: true });
+  await assert.rejects(() => env.voice.say("room-a", "안녕.", "F2"), /publish failed/);
+  assert.equal(env.createdTracks[0].closed, true);
+  assert.deepEqual(env.createdTracks[0].closeCalls, [true]);
+  assert.equal(env.createdSources[0].closed, true);
+  assert.equal(env.createdRooms[0].disconnected, true);
+});
+
+test("say 와 replay 가 동시에 들어와도 ONNX 합성은 한 번에 하나씩만 실행된다", async () => {
+  const env = loadVoice({ synthDelayMs: 20 });
+  await Promise.all([
+    env.voice.say("room-a", "첫째 문장. 둘째 문장.", "F2"),
+    env.voice.replay("다시 듣기", "F1"),
+    env.voice.replay("또 다시 듣기", "M1"),
+  ]);
+  assert.equal(env.getMaxActiveSynth(), 1);
+  assert.equal(env.calls.length, 4);
+});
+
+test("preview 캐시는 같은 목소리를 한 번만 합성하고, 실패 뒤에는 다시 시도한다", async () => {
+  const env = loadVoice({ failFirstSynth: true, synthDelayMs: 5 });
+  await assert.rejects(() => env.voice.preview("F1"), /synth error/);
+  const a = await env.voice.preview("F1");
+  const b = await env.voice.preview("F1");
+  assert.equal(env.calls.length, 2); // 실패 1회 + 성공 1회, 두 번째 성공은 캐시 적중
+  assert.deepEqual(a, b);
+  assert.equal(Buffer.from(a.slice(0, 4)).toString("ascii"), "RIFF");
+});
+
+test("앞 메시지 재생 중에 대기 중인 다음 메시지의 첫 문장을 미리 합성한다", async () => {
+  const env = loadVoice({ synthDelayMs: 10, frameDelayMs: 12, playoutDelayMs: 60 });
+  const p1 = env.voice.say("room-a", "첫 번째.", "F2");
+  const p2 = env.voice.say("room-a", "두 번째.", "F2");
+
+  // 첫 메시지가 재생되는 동안 두 번째 메시지도 합성이 이미 끝나야 한다
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(env.calls.length, 2, "첫 번째 재생 완료 전 두 번째 문장이 이미 합성되어야 함");
+
+  await Promise.all([p1, p2]);
+  assert.equal(env.getMaxActiveSynth(), 1);
+});
+
+test("방이 닫히거나 빈 방이면 대기 중인 합성 작업을 건너뛴다", async () => {
+  const env = loadVoice({ synthDelayMs: 30 });
+  const p1 = env.voice.say("room-a", "첫 문장.", "F2");
+  const p2 = env.voice.say("room-a", "건너뛸 문장.", "F2");
+  env.messages.delete("room-a"); // 방 종료로 history 변경
+  await Promise.all([p1, p2]);
+  assert.equal(env.calls.some((c) => c.text.includes("건너뛸")), false);
+});

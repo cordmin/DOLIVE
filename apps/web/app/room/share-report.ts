@@ -1,7 +1,7 @@
 import { useDataChannel, useRoomContext } from "@livekit/components-react";
 import { Track, type LocalVideoTrack } from "livekit-client";
 import { useEffect } from "react";
-import { startGovernor, stepGovernor, type Governor } from "@/lib/shareHealth";
+import { capEncodings, startGovernor, stepGovernor, type EncodingCap, type Governor } from "@/lib/shareHealth";
 import { deviceMemory } from "./share";
 
 // 송출자 브라우저가 2초마다 화면공유 상태를 재서 방 관리자에게 보낸다. 받아서 보여 주는 쪽은 status.tsx (status.tsx 에서 나눔)
@@ -41,6 +41,7 @@ export function useShareHealth() {
   useEffect(() => {
     let track: LocalVideoTrack | undefined;
     let gov: Governor = startGovernor(Date.now());
+    let baseEncodings: EncodingCap[] = [];
     let fullFps = 30;
     let prev = new Map<string, number>(); // 겹(rid)마다 지금까지 보낸 바이트
     let prevAt = 0;
@@ -57,7 +58,8 @@ export function useShareHealth() {
       if (t !== track) {
         track = t;
         gov = startGovernor(now);
-        fullFps = t.sender?.getParameters().encodings.at(-1)?.maxFramerate ?? 30;
+        baseEncodings = (t.sender?.getParameters().encodings ?? []).map((e) => ({ maxBitrate: e.maxBitrate, maxFramerate: e.maxFramerate }));
+        fullFps = baseEncodings.at(-1)?.maxFramerate ?? 30;
         prev = new Map();
         hist.length = 0;
       }
@@ -65,16 +67,24 @@ export function useShareHealth() {
       const top = stats[0];
       if (!top) return;
 
-      // 자동 프레임 줄이기: 맨 위 겹이 컴퓨터·인터넷 때문에 막혔는지로 판단하고, 바뀔 때만 브라우저 설정을 고친다
+      // 자동 프레임·화질 줄이기: 맨 위 겹이 컴퓨터·인터넷 때문에 막혔는지로 판단하고, 바뀔 때만 브라우저 설정을 고친다
       const limited = top.qualityLimitationReason === "cpu" || top.qualityLimitationReason === "bandwidth";
       const next = stepGovernor(gov, limited, now);
       if (next.low !== gov.low && t.sender) {
         const params = t.sender.getParameters();
-        const enc = params.encodings.at(-1);
-        if (enc) {
-          enc.maxFramerate = next.low ? Math.min(15, fullFps) : fullFps;
-          await t.sender.setParameters(params).catch(() => {});
+        if (baseEncodings.length !== params.encodings.length) {
+          baseEncodings = params.encodings.map((e) => ({ maxBitrate: e.maxBitrate, maxFramerate: e.maxFramerate }));
+          fullFps = baseEncodings.at(-1)?.maxFramerate ?? 30;
         }
+        const caps = capEncodings(baseEncodings, next.low);
+        for (let i = 0; i < params.encodings.length; i++) {
+          const enc = params.encodings[i];
+          const cap = caps[i];
+          if (!enc || !cap) continue;
+          enc.maxFramerate = cap.maxFramerate;
+          if (cap.maxBitrate !== undefined) enc.maxBitrate = cap.maxBitrate;
+        }
+        await t.sender.setParameters(params).catch(() => {});
       }
       gov = next;
 
@@ -96,7 +106,7 @@ export function useShareHealth() {
       const sent = (top.packetsSent ?? 0) + (top.packetsLost ?? 0);
       const report: ShareReport = {
         layers,
-        target: { w: set.width ?? top.frameWidth, h: set.height ?? top.frameHeight, fps: gov.low ? Math.min(15, fullFps) : fullFps },
+        target: { w: set.width ?? top.frameWidth, h: set.height ?? top.frameHeight, fps: capEncodings(baseEncodings, gov.low).at(-1)?.maxFramerate ?? (gov.low ? Math.min(15, fullFps) : fullFps) },
         reason: top.qualityLimitationReason ?? "none",
         recent: { cpu: part("cpu"), bandwidth: part("bandwidth"), none: total ? part("none") : 1 },
         rtt: top.roundTripTime !== undefined ? Math.round(top.roundTripTime * 1000) : undefined,

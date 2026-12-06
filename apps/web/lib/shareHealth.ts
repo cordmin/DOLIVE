@@ -1,4 +1,4 @@
-// 화면공유 상태판(app/room/status.tsx)과 자동 프레임 줄이기(app/room/share-report.ts)가 쓰는 판단 규칙. 시험: node tests/share-health.cjs
+// 화면공유 상태판(app/room/status.tsx)과 자동 프레임·화질 줄이기(app/room/share-report.ts)가 쓰는 판단 규칙. 시험: node tests/share-health.cjs
 
 // 약한 컴퓨터: CPU 4개 이하 또는 메모리 4GB 이하 (크롬은 메모리를 0.5·1·2·4·8 중 하나로만 알려 준다. 모르면 약하다고 보지 않는다)
 export const isLowSpec = (cores?: number, memGB?: number) => (!!cores && cores <= 4) || (!!memGB && memGB <= 4);
@@ -19,6 +19,27 @@ export function stepGovernor(g: Governor, limited: boolean, now: number): Govern
   if (limited) return { ...g, since: now };
   const wait = UP_AFTER[g.ups];
   return wait !== undefined && now - g.since >= wait ? { low: false, since: now, ups: g.ups + 1 } : g;
+}
+
+export type EncodingCap = { maxBitrate?: number; maxFramerate?: number };
+// 막힐 때는 맨 위(top)뿐 아니라 중간(mid) 화질의 비트레이트·프레임도 함께 낮추고, 가장 아래(low) 화질은 그대로 둔다
+export function capEncodings(base: readonly EncodingCap[], low: boolean): EncodingCap[] {
+  if (!low) return base.map((b) => ({ maxBitrate: b.maxBitrate, maxFramerate: b.maxFramerate }));
+  return base.map((b, i) => {
+    if (i === base.length - 1) {
+      return {
+        maxBitrate: b.maxBitrate !== undefined ? Math.round(b.maxBitrate * 0.6) : undefined,
+        maxFramerate: Math.min(15, b.maxFramerate ?? 30),
+      };
+    }
+    if (base.length >= 3 && i === base.length - 2) {
+      return {
+        maxBitrate: b.maxBitrate !== undefined ? Math.round(b.maxBitrate * 0.7) : undefined,
+        maxFramerate: Math.min(15, b.maxFramerate ?? 20),
+      };
+    }
+    return { maxBitrate: b.maxBitrate, maxFramerate: b.maxFramerate };
+  });
 }
 
 export const REASON: Record<string, string> = { cpu: "컴퓨터가 바쁨", bandwidth: "인터넷이 느림", other: "기타", none: "제대로 나감" };

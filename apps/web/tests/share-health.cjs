@@ -5,7 +5,7 @@ const path = require("node:path");
 const ts = require("typescript");
 const m = { exports: {} };
 new Function("module", "exports", ts.transpileModule(fs.readFileSync(path.join(__dirname, "..", "lib", "shareHealth.ts"), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(m, m.exports);
-const { isLowSpec, startGovernor, stepGovernor, diagnose } = m.exports;
+const { isLowSpec, startGovernor, stepGovernor, diagnose, capEncodings } = m.exports;
 
 assert.equal(isLowSpec(4, 8), true);
 assert.equal(isLowSpec(8, 4), true);
@@ -34,4 +34,30 @@ assert.equal(diagnose({ sharing: true, recent: { cpu: 0, bandwidth: 0.5 }, poorV
 assert.equal(diagnose({ sharing: true, recent: { cpu: 0.9, bandwidth: 0 }, serverCpu: 95, poorViewers: 0 }).level, "r");
 assert.equal(diagnose({ sharing: false, poorViewers: 2 }).head, "보는 사람 2명의 인터넷이 느려서");
 assert.equal(diagnose({ sharing: false, poorViewers: 0 }).level, "g");
-console.log("통과: 약한 컴퓨터 판단, 자동 프레임 줄이기, 한 줄 진단");
+
+const base3 = [
+  { maxBitrate: 400_000, maxFramerate: 15 },
+  { maxBitrate: 1_500_000, maxFramerate: 20 },
+  { maxBitrate: 3_000_000, maxFramerate: 30 },
+];
+const base3Snap = structuredClone(base3);
+const capped3 = capEncodings(base3, true);
+assert.deepEqual(capped3, [
+  { maxBitrate: 400_000, maxFramerate: 15 },
+  { maxBitrate: 1_050_000, maxFramerate: 15 },
+  { maxBitrate: 1_800_000, maxFramerate: 15 },
+]);
+assert.deepEqual(capEncodings(base3, false), base3Snap);
+assert.deepEqual(base3, base3Snap, "capEncodings 는 원본 배열을 바꾸지 않아야 한다");
+
+const base2 = [
+  { maxBitrate: 400_000, maxFramerate: 15 },
+  { maxBitrate: 1_500_000, maxFramerate: 20 },
+];
+assert.deepEqual(capEncodings(base2, true), [
+  { maxBitrate: 400_000, maxFramerate: 15 },
+  { maxBitrate: 900_000, maxFramerate: 15 },
+]);
+
+assert.deepEqual(capEncodings([{ maxFramerate: 30 }], true), [{ maxBitrate: undefined, maxFramerate: 15 }]);
+console.log("통과: 약한 컴퓨터 판단, 자동 프레임·화질 줄이기, 한 줄 진단");

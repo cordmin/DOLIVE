@@ -14,6 +14,10 @@ rtc:
   port_range_end: 60000
   # 고정 공인 IP를 직접 알린다 (node_ip 는 use_external_ip 가 false 일 때만 쓰인다)
   use_external_ip: false
+  # 한국 모바일 망 등에서 IPv6 경로가 더 느리거나 끊기는 일이 있어 IPv4 후보만 알린다
+  ips:
+    excludes:
+      - "::/0"
 webhook:
   # 퇴장 알림 서명 키(api_key)는 적지 않는다. run-livekit.sh 가 LIVEKIT_API_KEY 와 같은 이름을 넣는다
   # (키가 맞지 않으면 LiveKit 이 켜지지 않는다)

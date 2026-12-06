@@ -110,19 +110,19 @@ class UnicodeProcessor {
         const processedTexts = textList.map((t, i) => this._preprocessText(t, langList[i]));
         const textIdsLengths = processedTexts.map(t => t.length);
         const maxLen = Math.max(...textIdsLengths);
-        
-        const textIds = [];
-        for (let i = 0; i < processedTexts.length; i++) {
-            const row = new Array(maxLen).fill(0);
+        const bsz = processedTexts.length;
+
+        const textIds = new BigInt64Array(bsz * maxLen);
+        for (let i = 0; i < bsz; i++) {
+            const offset = i * maxLen;
             const unicodeVals = this._textToUnicodeValues(processedTexts[i]);
             for (let j = 0; j < unicodeVals.length; j++) {
-                row[j] = this.indexer[unicodeVals[j]];
+                textIds[offset + j] = BigInt(this.indexer[unicodeVals[j]]);
             }
-            textIds.push(row);
         }
-        
+
         const textMask = this._getTextMask(textIdsLengths);
-        return { textIds, textMask };
+        return { textIds, textIdsShape: [bsz, maxLen], textMask };
     }
 }
 
@@ -159,39 +159,28 @@ class TextToSpeech {
         const chunkSize = this.baseChunkSize * this.chunkCompressFactor;
         const latentLen = Math.floor((wavLenMax + chunkSize - 1) / chunkSize);
         const latentDim = this.ldim * this.chunkCompressFactor;
+        const bsz = duration.length;
 
-        // Generate random noise
-        const noisyLatent = [];
-        for (let b = 0; b < duration.length; b++) {
-            const batch = [];
+        const latentMask = getLatentMask(wavLengths, this.baseChunkSize, this.chunkCompressFactor);
+        const maskData = latentMask.data;
+        const noisyLatent = new Float32Array(bsz * latentDim * latentLen);
+
+        // Box-Muller 정규 난수 + 마스크를 flat Float32Array 에 바로 채운다
+        const eps = 1e-10;
+        for (let b = 0; b < bsz; b++) {
+            const maskOffset = b * latentLen;
             for (let d = 0; d < latentDim; d++) {
-                const row = [];
+                const rowOffset = (b * latentDim + d) * latentLen;
                 for (let t = 0; t < latentLen; t++) {
-                    // Box-Muller transform for normal distribution
-                    // Add epsilon to avoid log(0)
-                    const eps = 1e-10;
                     const u1 = Math.max(eps, Math.random());
                     const u2 = Math.random();
                     const randNormal = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
-                    row.push(randNormal);
-                }
-                batch.push(row);
-            }
-            noisyLatent.push(batch);
-        }
-
-        const latentMask = getLatentMask(wavLengths, this.baseChunkSize, this.chunkCompressFactor);
-        
-        // Apply mask
-        for (let b = 0; b < noisyLatent.length; b++) {
-            for (let d = 0; d < noisyLatent[b].length; d++) {
-                for (let t = 0; t < noisyLatent[b][d].length; t++) {
-                    noisyLatent[b][d][t] *= latentMask[b][0][t];
+                    noisyLatent[rowOffset + t] = randNormal * maskData[maskOffset + t];
                 }
             }
         }
 
-        return { noisyLatent, latentMask };
+        return { noisyLatent, latentShape: [bsz, latentDim, latentLen], latentMask };
     }
 
     async _infer(textList, langList, style, totalStep, speed = 1.05) {
@@ -199,75 +188,49 @@ class TextToSpeech {
             throw new Error('Number of texts must match number of style vectors');
         }
         const bsz = textList.length;
-        const { textIds, textMask } = this.textProcessor.call(textList, langList);
-        const textIdsShape = [bsz, textIds[0].length];
-        const textMaskShape = [bsz, 1, textMask[0][0].length];
-        
-        const textMaskTensor = arrayToTensor(textMask, textMaskShape);
-        
+        const { textIds, textIdsShape, textMask } = this.textProcessor.call(textList, langList);
+        const textIdsTensor = new ort.Tensor('int64', textIds, textIdsShape);
+        const textMaskTensor = new ort.Tensor('float32', textMask.data, textMask.dims);
+
         const dpResult = await this.dpOrt.run({
-            text_ids: intArrayToTensor(textIds, textIdsShape),
+            text_ids: textIdsTensor,
             style_dp: style.dp,
             text_mask: textMaskTensor
         });
-        
-        const durOnnx = Array.from(dpResult.duration.data);
-        
-        // Apply speed factor to duration
-        for (let i = 0; i < durOnnx.length; i++) {
-            durOnnx[i] /= speed;
-        }
-        
+
+        const durOnnx = Array.from(dpResult.duration.data, v => v / speed);
+
         const textEncResult = await this.textEncOrt.run({
-            text_ids: intArrayToTensor(textIds, textIdsShape),
+            text_ids: textIdsTensor,
             style_ttl: style.ttl,
             text_mask: textMaskTensor
         });
-        
+
         const textEmbTensor = textEncResult.text_emb;
 
-        let { noisyLatent, latentMask } = this.sampleNoisyLatent(durOnnx);
-        const latentShape = [bsz, noisyLatent[0].length, noisyLatent[0][0].length];
-        const latentMaskShape = [bsz, 1, latentMask[0][0].length];
-        
-        const latentMaskTensor = arrayToTensor(latentMask, latentMaskShape);
-        
-        const totalStepArray = new Array(bsz).fill(totalStep);
-        const scalarShape = [bsz];
-        const totalStepTensor = arrayToTensor(totalStepArray, scalarShape);
+        const { noisyLatent, latentShape, latentMask } = this.sampleNoisyLatent(durOnnx);
+        const latentMaskTensor = new ort.Tensor('float32', latentMask.data, latentMask.dims);
+        const totalStepTensor = new ort.Tensor('float32', new Float32Array(bsz).fill(totalStep), [bsz]);
+        let latentTensor = new ort.Tensor('float32', noisyLatent, latentShape);
 
         for (let step = 0; step < totalStep; step++) {
-            const currentStepArray = new Array(bsz).fill(step);
-
             const vectorEstResult = await this.vectorEstOrt.run({
-                noisy_latent: arrayToTensor(noisyLatent, latentShape),
+                noisy_latent: latentTensor,
                 text_emb: textEmbTensor,
                 style_ttl: style.ttl,
                 text_mask: textMaskTensor,
                 latent_mask: latentMaskTensor,
                 total_step: totalStepTensor,
-                current_step: arrayToTensor(currentStepArray, scalarShape)
+                current_step: new ort.Tensor('float32', new Float32Array(bsz).fill(step), [bsz])
             });
-
-            const denoisedLatent = Array.from(vectorEstResult.denoised_latent.data);
-
-            // Update latent with the denoised output
-            let idx = 0;
-            for (let b = 0; b < noisyLatent.length; b++) {
-                for (let d = 0; d < noisyLatent[b].length; d++) {
-                    for (let t = 0; t < noisyLatent[b][d].length; t++) {
-                        noisyLatent[b][d][t] = denoisedLatent[idx++];
-                    }
-                }
-            }
+            latentTensor = vectorEstResult.denoised_latent;
         }
 
         const vocoderResult = await this.vocoderOrt.run({
-            latent: arrayToTensor(noisyLatent, latentShape)
+            latent: latentTensor
         });
 
-        const wav = Array.from(vocoderResult.wav_tts.data);
-        return { wav, duration: durOnnx };
+        return { wav: vocoderResult.wav_tts.data, duration: durOnnx };
     }
 
     async call(text, lang, style, totalStep, speed = 1.05, silenceDuration = 0.3) {
@@ -276,23 +239,38 @@ class TextToSpeech {
         }
         const maxLen = (lang === 'ko' || lang === 'ja') ? 120 : 300;
         const textList = chunkText(text, maxLen);
-        let wavCat = null;
+        if (textList.length === 0) {
+            return { wav: new Float32Array(0), duration: [0] };
+        }
+
+        const parts = [];
+        let totalSamples = 0;
         let durCat = 0;
-        
-        for (const chunk of textList) {
-            const { wav, duration } = await this._infer([chunk], [lang], style, totalStep, speed);
-            
-            if (wavCat === null) {
-                wavCat = wav;
-                durCat = duration[0];
-            } else {
-                const silenceLen = Math.floor(silenceDuration * this.sampleRate);
-                const silence = new Array(silenceLen).fill(0);
-                wavCat = [...wavCat, ...silence, ...wav];
-                durCat += duration[0] + silenceDuration;
+        const silenceLen = Math.floor(silenceDuration * this.sampleRate);
+
+        for (let i = 0; i < textList.length; i++) {
+            const { wav, duration } = await this._infer([textList[i]], [lang], style, totalStep, speed);
+            parts.push(wav);
+            totalSamples += wav.length;
+            durCat += duration[0];
+            if (i > 0) {
+                totalSamples += silenceLen;
+                durCat += silenceDuration;
             }
         }
-        
+
+        if (parts.length === 1) {
+            return { wav: parts[0], duration: [durCat] };
+        }
+
+        const wavCat = new Float32Array(totalSamples);
+        let offset = 0;
+        for (let i = 0; i < parts.length; i++) {
+            if (i > 0) offset += silenceLen;
+            wavCat.set(parts[i], offset);
+            offset += parts[i].length;
+        }
+
         return { wav: wavCat, duration: [durCat] };
     }
 
@@ -306,15 +284,11 @@ class TextToSpeech {
  */
 function lengthToMask(lengths, maxLen = null) {
     maxLen = maxLen || Math.max(...lengths);
-    const mask = [];
+    const data = new Float32Array(lengths.length * maxLen);
     for (let i = 0; i < lengths.length; i++) {
-        const row = [];
-        for (let j = 0; j < maxLen; j++) {
-            row.push(j < lengths[i] ? 1.0 : 0.0);
-        }
-        mask.push([row]); // [B, 1, maxLen]
+        data.fill(1.0, i * maxLen, i * maxLen + Math.min(lengths[i], maxLen));
     }
-    return mask;
+    return { data, dims: [lengths.length, 1, maxLen] };
 }
 
 /**
@@ -434,26 +408,6 @@ export async function loadTextToSpeech(onnxDir, useGpu = false, sessionOptions =
     return textToSpeech;
 }
 
-/**
- * Convert 3D array to ONNX tensor
- */
-function arrayToTensor(array, dims) {
-    // Flatten the array
-    const flat = array.flat(Infinity);
-    return new ort.Tensor('float32', Float32Array.from(flat), dims);
-}
-
-/**
- * Convert 2D int array to ONNX tensor
- */
-function intArrayToTensor(array, dims) {
-    const flat = array.flat(Infinity);
-    return new ort.Tensor('int64', BigInt64Array.from(flat.map(x => BigInt(x))), dims);
-}
-
-/**
- * Chunk text into manageable segments
- */
 function chunkText(text, maxLen = 300) {
     if (typeof text !== 'string') {
         throw new Error(`chunkText expects a string, got ${typeof text}`);
