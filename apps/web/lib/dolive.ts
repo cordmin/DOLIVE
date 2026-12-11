@@ -46,12 +46,15 @@ export type ChatMsg = {
 // 음성 목소리 (lib/voice.ts). 바탕은 Supertonic 3 의 무료 목소리 (models/supertonic/<base>.json). 여자 2, 남자 2.
 // 마왕은 민준을 바꿔서 만든다: pitch = 높낮이(0.72 = 낮게, 말 빠르기는 그대로), speed = 말 빠르기(1 = 보통).
 // (2026-10-04 다른 무료 목소리 8개와 꼬마 요정·햄찌·거인 등 캐릭터 목소리도 들어 봤는데 이 넷만 남김)
-export type VoiceDef = { id: string; name: string; woman: boolean; base: string; pitch?: number; speed?: number };
+// cloud: 구글 목소리 이름 (Google Cloud TTS Chirp 3: HD 의 ko-KR 목소리, lib/cloudVoice.ts). 2026-12-11 부터 먼저 구글 목소리로 읽고,
+// 구글이 안 되거나 아주 짧은 글이면 base 의 서버 목소리로 읽는다. 마왕은 구글에서도 민준과 같은 목소리를 낮춰서 만든다.
+// (30개를 같은 문장으로 뽑아 비교: .review/tts-목소리-비교. 구글 예제에 자주 나오는 목소리 중에서 골랐다)
+export type VoiceDef = { id: string; name: string; woman: boolean; base: string; cloud?: string; pitch?: number; speed?: number };
 export const VOICES: VoiceDef[] = [
-  { id: "F2", name: "서연", woman: true, base: "F2" }, // 처음부터 쓰던 목소리
-  { id: "F1", name: "하은", woman: true, base: "F1" },
-  { id: "M1", name: "민준", woman: false, base: "M1" },
-  { id: "demon", name: "마왕", woman: false, base: "M1", pitch: 0.72, speed: 0.88 },
+  { id: "F2", name: "서연", woman: true, base: "F2", cloud: "Kore" }, // 처음부터 쓰던 목소리
+  { id: "F1", name: "하은", woman: true, base: "F1", cloud: "Leda" },
+  { id: "M1", name: "민준", woman: false, base: "M1", cloud: "Charon" },
+  { id: "demon", name: "마왕", woman: false, base: "M1", cloud: "Charon", pitch: 0.72, speed: 0.88 },
 ];
 export const isVoice = (id: unknown) => VOICES.some((v) => v.id === id);
 // 목소리 미리 듣기·글 다시 듣기는 한 번에 하나만: 듣던 소리가 있으면 멈추고 새로 튼다 (여러 번 눌러도 겹치지 않게)

@@ -414,6 +414,24 @@ sudo -u dolive nano /opt/dolive/server/config/status-notes.json
 - 들여보낸 연수 방은 `/opt/dolive/server/config/yeonsu-rooms.json`에 남아 다시 켜도 알아봅니다. 끝나는 시간이 되면 방을 닫고, 끝난 지 하루 지난 기록은 저절로 지웁니다. 손으로 고칠 필요는 없습니다.
 - 연수 참석 기록(누가 왔는지, 들어오고 나간 시각, 머문 시간)은 `/opt/dolive/server/config/yeonsu-attendance/<연수 id>.json`에 남습니다. 통화 서버의 입·퇴장 알림과 1분마다 하는 인원 대조로 적고, 연수가 끝난 지 30일 지나면 저절로 지웁니다. 연수를 연 선생님만 방 안의 `참석 기록` 단추나 `https://dolive.site/<짧은 연수 번호>/attendance`에서 봅니다. 운영진과 마스터 화면에는 보이지 않습니다.
 
+### 구글 목소리 (글 읽기)
+
+`/글`을 읽는 목소리는 먼저 구글(Google Cloud Text-to-Speech, Chirp 3: HD, 도쿄)에 맡기고, 안 되면 서버가 직접(Supertonic) 만듭니다. 서버 CPU로 목소리를 만드는 동안 통화 서버가 밀려 화면이 끊기던 것을 줄이려는 것입니다.
+
+- 서연·하은·민준·마왕 이름은 그대로이고, 구글 쪽 목소리는 차례로 Kore·Leda·Charon·Charon(낮춤)입니다. 바꾸려면 `apps/web/lib/dolive.ts`의 `cloud` 값을 고칩니다.
+- 켜려면 API 키를 `/etc/dolive/dolive.env`에 넣습니다. 키는 Google Cloud 프로젝트에서 **Text-to-Speech API만, 이 서버의 공인 IP에서만** 쓰도록 묶어서 만듭니다. 서버 IP가 바뀌면 키의 허용 IP도 고쳐야 합니다.
+
+  ```text
+  sudo nano /etc/dolive/dolive.env      # GOOGLE_TTS_API_KEY=받은값 한 줄을 더함
+  sudo dolivectl restart
+  ```
+
+  비워 두면 예전처럼 서버 목소리로만 읽습니다. 끄고 싶을 때도 이 줄을 지우고 다시 켜면 됩니다.
+- 다음 경우에는 그 문장만 서버 목소리로 읽습니다: 글자가 두 자 이하인 글("네", "ㅎㅎ". 구글이 소리 없이 돌려줄 때가 많음), 구글이 제때 답하지 않거나 실패할 때(연달아 세 번이면 1분 동안 구글을 부르지 않음), 이번 달 보낸 글자가 90만 자를 넘었을 때(무료 구간은 한 달 100만 자). 그래서 같은 이름의 목소리가 문장에 따라 조금 다르게 들릴 수 있습니다.
+- 이번 달 보낸 글자 수는 `/opt/dolive/server/config/tts-usage.json`에 남습니다(다시 듣기도 셉니다). 구글 청구는 Google Cloud 콘솔에서 따로 확인합니다.
+- 채팅 글이 구글로 나갑니다(이모지는 빼고 보냅니다). 소리는 예전처럼 어디에도 저장하지 않습니다.
+- 다시 켠 뒤 `sudo dolivectl logs web`에 `[voice] 구글 목소리가 연달아 실패해…`가 보이면 키 값, 허용 IP, Google Cloud 결제 연결을 확인합니다.
+
 ## 12. 백업과 복원
 
 ```text
@@ -512,6 +530,7 @@ Node.js·LiveKit·Caddy·모델의 버전은 [server/linux/versions.env](../../s
 | 연수 방에 아무도 못 들어옴 | 입장 화면이 '잠시 뒤 다시 들어와 주세요'면 `DORMS_YEONSU_SECRET`이 있는지·도름스와 같은 값인지 → 고친 뒤 `restart` 했는지 → `sudo dolivectl logs web`. '신청이 확정되면' 등 다른 안내는 도름스 연수 설정 문제입니다 |
 | 도름네이션이 안 됨 | 도름스 관리자 승인이 끝났는지(사이트 카드의 상태) → 보내는 사람이 처음 한 번 보내기를 허용했는지 → 오늘 한도(하루 3도름) |
 | 글 읽기 실패 | `sudo dolivectl selftest` → `sudo dolivectl logs web` → 모델 파일(`doctor`) → CPU 사용률(`top`) |
+| 글 읽는 목소리가 예전 목소리로 돌아감 | `sudo dolivectl logs web`의 `[voice]` 줄 → `GOOGLE_TTS_API_KEY`가 있는지 → 키의 허용 IP가 지금 서버 IP인지 → `server/config/tts-usage.json`의 글자 수(90만 자 넘으면 다음 달까지 서버 목소리) |
 | 빈 방 채팅이 안 지워짐 | `selftest` 결과 → `sudo dolivectl logs livekit`에서 webhook 오류 |
 | SSH가 갑자기 안 됨 | 등록한 SSH 키를 가진 컴퓨터인지 → ufw의 22번 규칙(모두 허용인지, IP로 묶었다면 IP가 바뀌었는지) → 제어판의 VNC로 들어가 확인 |
 | `dolivectl stop` 뒤 `dolive-web`이 `failed`로 보임 | 꺼진 것이며 문제가 아닙니다. 웹(Next.js)이 끌 때 143으로 끝나는데 실행 설정에 이를 정상 종료로 보는 줄(`SuccessExitStatus=143`)이 없어서 그렇게 보입니다. `sudo dolivectl start`로 다시 켜집니다 |
@@ -537,7 +556,8 @@ Node.js·LiveKit·Caddy·모델의 버전은 [server/linux/versions.env](../../s
 | `/opt/dolive/server/config/yeonsu-rooms.json` | 도름스 연수 방 기록 (웹이 쓰고 지움, 백업에 들어감) |
 | `/opt/dolive/server/config/yeonsu-attendance/` | 연수 참석 기록 (웹이 쓰고 30일 뒤 지움, 연 선생님만 봄, 백업에 들어감) |
 | `/opt/dolive/server/config/status-history.json`, `status-notes.json` | 상태 페이지 기록(웹이 씀)·운영자 메모(사건·점검 예정), 백업에 들어감 |
-| `/opt/dolive/apps/web/models/supertonic` | 글 읽기 모델 |
+| `/opt/dolive/server/config/tts-usage.json` | 이번 달 구글 목소리로 보낸 글자 수 (웹이 씀) |
+| `/opt/dolive/apps/web/models/supertonic` | 글 읽기 모델 (구글 목소리가 안 될 때 씀) |
 | `/opt/dolive/server/bin` | 받은 Node.js·LiveKit·Caddy (버전 기록 `.versions`) |
 | `/var/lib/private/dolive-caddy` | HTTPS 인증서·ACME 계정 (지우면 인증서를 새로 받음) |
 | `/var/lib/dolive` | 웹 빌드 기록(`build.log`), 복구 기록(`recovery`) |

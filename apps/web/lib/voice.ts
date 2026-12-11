@@ -3,11 +3,13 @@ import { AudioFrame, AudioSource, LocalAudioTrack, Room, RoomEvent, TrackPublish
 import { AccessToken } from "livekit-server-sdk";
 import { VOICE_BOT, VOICE_ON, VOICES, type VoiceDef } from "@/lib/dolive";
 import { loadTextToSpeech, loadVoiceStyle } from "@/lib/supertonic";
+import { cloudSynth } from "@/lib/cloudVoice";
 import { chatOf, store } from "@/lib/chat";
 import { rooms } from "@/lib/server";
 import { noteTts } from "@/lib/status";
 
-// "/글" 음성: 서버가 Supertonic 3 으로 읽고, 방에 "음성"이라는 참여자로 들어가 마이크처럼 흘려보낸다.
+// "/글" 음성: 서버가 읽고, 방에 "음성"이라는 참여자로 들어가 마이크처럼 흘려보낸다.
+// 읽는 목소리는 먼저 구글 목소리(lib/cloudVoice.ts, 서버 CPU를 쓰지 않는다), 안 되면 서버에서 Supertonic 3 으로 만든다.
 // 소리는 만들자마자 보내고 어디에도 저장하지 않는다. 보낸 사람을 포함해 모두가 바로 듣는다.
 // 다시 듣기(말풍선 스피커)는 누를 때 다시 읽어서 누른 사람에게만 WAV 로 준다 (replay, api/voice/[id]).
 // 모델(400MB)은 깃에 없어서 models/supertonic 에 직접 받아 둔다:
@@ -99,14 +101,19 @@ async function synthRaw(text: string, id: string) {
   const v = voiceOf(id);
   const pitch = v.pitch ?? 1;
   const began = Date.now();
-  const raw = (
-    await tts.call(text, "ko", styleOf(v), STEPS, (SPEED * (v.speed ?? 1)) / pitch).catch((e) => {
-      noteTts(Date.now() - began, false);
-      throw e;
-    })
-  ).wav;
-  noteTts(Date.now() - began, true);
   const rate = tts.sampleRate;
+  // 먼저 구글 목소리로 (서버 CPU를 쓰지 않는다). 받는 소리는 서버 목소리와 같은 샘플 수로 맞춰 달라고 해서 아래 다듬기와 방에 내보내기가 그대로다.
+  // 구글 목소리의 기본 빠르기가 서버 목소리의 SPEED 와 거의 같아서(같은 세 문장: 서연 6.0초·구글 6.2초) 빠르기는 목소리별 값만 곱한다
+  const cloud = v.cloud ? await cloudSynth(text, v.cloud, rate, (v.speed ?? 1) / pitch) : undefined;
+  const raw: Float32Array | number[] =
+    cloud ??
+    (
+      await tts.call(text, "ko", styleOf(v), STEPS, (SPEED * (v.speed ?? 1)) / pitch).catch((e) => {
+        noteTts(Date.now() - began, false);
+        throw e;
+      })
+    ).wav;
+  noteTts(Date.now() - began, true);
   const wav = pitch === 1 ? (raw instanceof Float32Array ? raw : Float32Array.from(raw)) : repitch(raw, pitch);
   const loud = (v: number) => Math.abs(v) > 0.03;
   const start = Math.max(0, wav.findIndex(loud) - rate * 0.05); // 말 시작 0.05초 전부터

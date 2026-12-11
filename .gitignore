@@ -26,6 +26,9 @@ server/config/yeonsu-attendance/
 server/config/status-history.json
 server/config/status-history.json.*.tmp
 server/config/status-notes.json
+# 이번 달 구글 목소리로 보낸 글자 수 (서버가 쓴다)
+server/config/tts-usage.json
+server/config/tts-usage.json.*.tmp
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/

@@ -25,6 +25,7 @@ function loadVoice(opts = {}) {
   const messages = new Map([["room-a", []]]);
   let participants = opts.participants ?? [{ identity: "user#1" }];
   const calls = [];
+  const cloudCalls = []; // 구글 목소리를 부른 기록. opts.cloud 가 없으면 구글이 안 되는 것으로 보고 서버 목소리로 읽는다
   const createdTracks = [];
   const createdSources = [];
   const createdRooms = [];
@@ -186,6 +187,14 @@ function loadVoice(opts = {}) {
         };
       }
       if (name === "@/lib/dolive") return doliveMod.exports;
+      if (name === "@/lib/cloudVoice") {
+        return {
+          cloudSynth: async (text, voice, rate, speed) => {
+            cloudCalls.push({ text, voice, rate, speed });
+            return opts.cloud ? opts.cloud(text, voice, rate, speed) : undefined;
+          },
+        };
+      }
       if (name === "@/lib/supertonic") {
         return {
           loadTextToSpeech: async () => mockTts,
@@ -222,6 +231,7 @@ function loadVoice(opts = {}) {
     messages,
     setParticipants: (p) => { participants = p; },
     calls,
+    cloudCalls,
     createdTracks,
     createdSources,
     createdRooms,
@@ -340,4 +350,42 @@ test("재생 중에 leave() 가 불려도 AudioSource is closed 에러 없이 �
   await speaking; // throw 없이 정상 종료
   assert.equal(env.createdSources[0].closed, true);
   assert.equal(env.createdRooms[0].disconnected, true);
+});
+
+// 구글 목소리가 준 것처럼 쓸 소리 (가운데에 말소리가 있는 0.3초)
+const cloudWav = (rate) => {
+  const wav = new Float32Array(Math.round(rate * 0.3));
+  wav.fill(0.4, Math.round(rate * 0.05), Math.round(rate * 0.25));
+  return wav;
+};
+
+test("구글 목소리가 소리를 주면 서버 목소리(ONNX)는 돌리지 않고 그 소리를 방에 내보낸다", async () => {
+  const env = loadVoice({ cloud: (text, voice, rate) => cloudWav(rate) });
+  await env.voice.say("room-a", "첫째 문장. 둘째 문장.", "F2");
+  assert.equal(env.calls.length, 0);
+  assert.deepEqual(env.cloudCalls.map((c) => c.voice), ["Kore", "Kore"]);
+  assert.equal(env.cloudCalls[0].rate, 8000); // 방에 내보내는 것과 같은 샘플 수로 받는다
+  assert.equal(env.cloudCalls[0].speed, 1);
+  assert.equal(env.ttsNotes.length, 2);
+  assert.equal(env.ttsNotes.every((n) => n.ok), true);
+  assert.equal(env.createdSources.length, 1);
+});
+
+test("구글 목소리가 안 되면 같은 문장을 서버 목소리로 읽는다", async () => {
+  const env = loadVoice({ cloud: (text) => (text.startsWith("둘째") ? undefined : cloudWav(8000)) });
+  await env.voice.say("room-a", "첫째 문장. 둘째 문장.", "F1");
+  assert.deepEqual(env.cloudCalls.map((c) => c.voice), ["Leda", "Leda"]);
+  assert.equal(env.calls.length, 1);
+  assert.match(env.calls[0].text, /^둘째/);
+});
+
+test("마왕은 구글에서도 민준과 같은 목소리를 빨리 읽혀 받은 뒤 낮춘다", async () => {
+  const env = loadVoice({ cloud: (text, voice, rate) => cloudWav(rate) });
+  const wav = await env.voice.replay("마왕 목소리입니다.", "demon");
+  assert.equal(env.calls.length, 0);
+  assert.equal(env.cloudCalls[0].voice, "Charon");
+  assert.ok(Math.abs(env.cloudCalls[0].speed - 0.88 / 0.72) < 1e-9);
+  // 0.72배로 낮추면 소리가 그만큼 길어진다 (받은 0.3초 → 0.42초쯤, 앞 무음을 잘라 0.4초 안팎. 낮추지 않았다면 0.3초)
+  const seconds = (wav.length - 44) / 2 / 8000;
+  assert.ok(seconds > 0.38 && seconds < 0.42, `${seconds}`);
 });
