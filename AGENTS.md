@@ -9,7 +9,7 @@
 
 ## 현재 운영
 
-- 방송 주소는 `https://dolive.site/`이며 2026-12-02부터 Contabo 가상 서버(Cloud VPS 6, 도쿄)에서 운영한다. 2026-12-02까지는 DigitalOcean Droplet에서 운영했고 지금은 쓰지 않는다.
+- 방송 주소는 `https://dolive.site/`이며 2026-12-02부터 Contabo 가상 서버(도쿄)에서 운영한다. 2026-12-11부터 요금제는 Cloud VPS Plus 4(4 vCPU, 8GB)다. 2026-12-02까지는 DigitalOcean Droplet에서 운영했고 지금은 쓰지 않는다.
 - 집 PC 서버와 `dolive.duckdns.org`는 더 이상 사용하지 않는다. `scripts/start_dolive.ps1`, 서버 켜기 창, `DOLIVE.lnk`를 실행하지 않는다. 옛 Windows 파일은 과거 운영 자료이다.
 - 실제 서버 운영 방법은 `docs/linux/README.md`를 먼저 읽는다. 전환 기록은 집 서버에서 옮긴 `docs/2026-10-14_VPS_전환.md`와 Contabo로 옮긴 `docs/2026-12-02_Contabo_이전.md`이다.
 - 현재 서버에서 확인한 설치 위치는 `/opt/dolive`, 운영 설정은 `/etc/dolive/dolive.env`이다. 다른 서버로 옮기면 실제 위치를 다시 확인한다.
