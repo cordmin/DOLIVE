@@ -12,7 +12,7 @@ export const COMPS: { id: CompId; name: string; desc: string }[] = [
   { id: "voice", name: "음성·카메라", desc: "대화와 얼굴 보기를 맡는 통화 서버" },
   { id: "share", name: "화면공유", desc: "방장 공유와 허락받은 공유. 음성·카메라와 같은 통화 서버를 씁니다" },
   { id: "chat", name: "채팅", desc: "글·사진·링크·반응. 웹과 통화 서버가 모두 되어야 합니다" },
-  { id: "tts", name: "글 읽기", desc: "채팅을 목소리로 읽기 (서연·하은·민준·마왕)" },
+  { id: "tts", name: "글 읽기", desc: "채팅을 목소리로 읽기 (서연·하은·민준·마왕 등 31개)" },
   { id: "login", name: "도름스 로그인", desc: "도름스 계정으로 입장" },
   { id: "donation", name: "도름네이션", desc: "도름스 연결 후원. 도름스 로그인과 같은 서버를 씁니다" },
 ];

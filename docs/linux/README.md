@@ -418,7 +418,8 @@ sudo -u dolive nano /opt/dolive/server/config/status-notes.json
 
 `/글`을 읽는 목소리는 먼저 구글(Google Cloud Text-to-Speech, Chirp 3: HD, 도쿄)에 맡기고, 안 되면 서버가 직접(Supertonic) 만듭니다. 서버 CPU로 목소리를 만드는 동안 통화 서버가 밀려 화면이 끊기던 것을 줄이려는 것입니다.
 
-- 서연·하은·민준·마왕 이름은 그대로이고, 구글 쪽 목소리는 차례로 Kore·Leda·Charon·Charon(낮춤)입니다. 바꾸려면 `apps/web/lib/dolive.ts`의 `cloud` 값을 고칩니다.
+- 서연·하은·민준·마왕 이름은 그대로이고, 구글 쪽 목소리는 차례로 Kore·Leda·Charon·Charon(낮춤)입니다. 2026-12-12부터 TTS 설정 창의 네 칸을 다른 구글 목소리 27개로 바꿔 끼울 수 있습니다. 이름과 구글 목소리의 짝은 `apps/web/lib/dolive.ts`의 `VOICES`에 있습니다.
+- 새 목소리 27개는 서버 목소리가 따로 없습니다. 구글을 쓰지 못할 때는 여자는 서연·하은, 남자는 민준의 서버 목소리로 읽습니다.
 - 켜려면 API 키를 `/etc/dolive/dolive.env`에 넣습니다. 키는 Google Cloud 프로젝트에서 **Text-to-Speech API만, 이 서버의 공인 IP에서만** 쓰도록 묶어서 만듭니다. 서버 IP가 바뀌면 키의 허용 IP도 고쳐야 합니다.
 
   ```text

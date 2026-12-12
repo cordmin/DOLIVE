@@ -309,7 +309,7 @@ export function replay(text: string, id: string) {
   return turn;
 }
 
-// 목소리 미리 듣기("안녕하세요.") 고정 문구는 4종뿐이므로 한 번 만든 WAV 를 메모리에 캐시한다
+// 목소리 미리 듣기("안녕하세요.") 고정 문구는 목소리 수만큼(31개, 다 합쳐 3MB쯤)뿐이므로 한 번 만든 WAV 를 메모리에 캐시한다
 export function preview(id: string) {
   const key = voiceOf(id).id;
   const cache = (voice.previews ??= new Map());

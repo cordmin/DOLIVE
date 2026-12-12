@@ -94,8 +94,9 @@ export function useMessages(token: string) {
     add([await r.json()]);
   }
   // 내 음성 설정(TTS 버튼)도 같이 보낸다
-  const send = (message: string) =>
-    post(JSON.stringify({ message, ...savedTts() }), "application/json").catch((e) =>
+  const send = (message: string) => {
+    const { mode, voice } = savedTts();
+    return post(JSON.stringify({ message, mode, voice }), "application/json").catch((e) =>
       alert(
         e.message === "429" ? "음성은 5초에 한 번만 보낼 수 있어요."
         : e.message === "413" ? `음성은 ${TTS_MAX}자까지만 보낼 수 있어요.`
@@ -103,6 +104,7 @@ export function useMessages(token: string) {
         : "메시지를 보내지 못했어요.",
       ),
     );
+  };
   async function sendImage(file: File) {
     if (!IMAGE_TYPES.includes(file.type)) return alert("PNG, JPG, GIF, WEBP 사진만 보낼 수 있어요.");
     const img = await shrink(file);
