@@ -49,12 +49,42 @@ export type ChatMsg = {
 // cloud: 구글 목소리 이름 (Google Cloud TTS Chirp 3: HD 의 ko-KR 목소리, lib/cloudVoice.ts). 2026-12-11 부터 먼저 구글 목소리로 읽고,
 // 구글이 안 되거나 아주 짧은 글이면 base 의 서버 목소리로 읽는다. 마왕은 구글에서도 민준과 같은 목소리를 낮춰서 만든다.
 // (30개를 같은 문장으로 뽑아 비교: .review/tts-목소리-비교. 구글 예제에 자주 나오는 목소리 중에서 골랐다)
-export type VoiceDef = { id: string; name: string; woman: boolean; base: string; cloud?: string; pitch?: number; speed?: number };
+// 2026-12-12 구글 목소리 30개를 모두 고를 수 있게 했다. 앞의 넷은 처음부터 있던 이름이고, 나머지 27개는 id 를 구글 이름 그대로 쓴다.
+// 새 목소리는 서버 목소리가 따로 없어서, 구글이 안 될 때는 같은 성별의 base 로 읽는다.
+// trait: 설정 창에 이름과 같이 보여 주는 느낌말 (구글이 같은 이름의 음성에 붙인 영어 설명을 옮김)
+export type VoiceDef = { id: string; name: string; trait: string; woman: boolean; base: string; cloud?: string; pitch?: number; speed?: number };
 export const VOICES: VoiceDef[] = [
-  { id: "F2", name: "서연", woman: true, base: "F2", cloud: "Kore" }, // 처음부터 쓰던 목소리
-  { id: "F1", name: "하은", woman: true, base: "F1", cloud: "Leda" },
-  { id: "M1", name: "민준", woman: false, base: "M1", cloud: "Charon" },
-  { id: "demon", name: "마왕", woman: false, base: "M1", cloud: "Charon", pitch: 0.72, speed: 0.88 },
+  { id: "F2", name: "서연", trait: "단단한", woman: true, base: "F2", cloud: "Kore" }, // 처음부터 쓰던 목소리
+  { id: "F1", name: "하은", trait: "앳된", woman: true, base: "F1", cloud: "Leda" },
+  { id: "M1", name: "민준", trait: "알려 주는", woman: false, base: "M1", cloud: "Charon" },
+  { id: "demon", name: "마왕", trait: "낮게 깔린", woman: false, base: "M1", cloud: "Charon", pitch: 0.72, speed: 0.88 },
+  { id: "Achernar", name: "가은", trait: "부드러운", woman: true, base: "F2", cloud: "Achernar" },
+  { id: "Aoede", name: "나래", trait: "산뜻한", woman: true, base: "F1", cloud: "Aoede" },
+  { id: "Autonoe", name: "다인", trait: "밝은", woman: true, base: "F2", cloud: "Autonoe" },
+  { id: "Callirrhoe", name: "보미", trait: "느긋한", woman: true, base: "F1", cloud: "Callirrhoe" },
+  { id: "Despina", name: "유진", trait: "매끄러운", woman: true, base: "F2", cloud: "Despina" },
+  { id: "Erinome", name: "채원", trait: "맑은", woman: true, base: "F1", cloud: "Erinome" },
+  { id: "Gacrux", name: "정희", trait: "원숙한", woman: true, base: "F2", cloud: "Gacrux" },
+  { id: "Laomedeia", name: "지우", trait: "경쾌한", woman: true, base: "F1", cloud: "Laomedeia" },
+  { id: "Pulcherrima", name: "세아", trait: "당찬", woman: true, base: "F2", cloud: "Pulcherrima" },
+  { id: "Sulafat", name: "은정", trait: "따뜻한", woman: true, base: "F1", cloud: "Sulafat" },
+  { id: "Vindemiatrix", name: "수빈", trait: "다정한", woman: true, base: "F2", cloud: "Vindemiatrix" },
+  { id: "Zephyr", name: "예나", trait: "환한", woman: true, base: "F1", cloud: "Zephyr" },
+  { id: "Achird", name: "도윤", trait: "친근한", woman: false, base: "M1", cloud: "Achird" },
+  { id: "Algenib", name: "태식", trait: "걸걸한", woman: false, base: "M1", cloud: "Algenib" },
+  { id: "Algieba", name: "재현", trait: "매끄러운", woman: false, base: "M1", cloud: "Algieba" },
+  { id: "Alnilam", name: "건우", trait: "단단한", woman: false, base: "M1", cloud: "Alnilam" },
+  { id: "Enceladus", name: "이안", trait: "숨결 섞인", woman: false, base: "M1", cloud: "Enceladus" },
+  { id: "Fenrir", name: "강혁", trait: "들뜬", woman: false, base: "M1", cloud: "Fenrir" },
+  { id: "Iapetus", name: "현수", trait: "또렷한", woman: false, base: "M1", cloud: "Iapetus" },
+  { id: "Orus", name: "범석", trait: "굳센", woman: false, base: "M1", cloud: "Orus" },
+  { id: "Puck", name: "동하", trait: "경쾌한", woman: false, base: "M1", cloud: "Puck" },
+  { id: "Rasalgethi", name: "승모", trait: "설명하는", woman: false, base: "M1", cloud: "Rasalgethi" },
+  { id: "Sadachbia", name: "우빈", trait: "생기 있는", woman: false, base: "M1", cloud: "Sadachbia" },
+  { id: "Sadaltager", name: "석진", trait: "박식한", woman: false, base: "M1", cloud: "Sadaltager" },
+  { id: "Schedar", name: "영재", trait: "고른", woman: false, base: "M1", cloud: "Schedar" },
+  { id: "Umbriel", name: "시후", trait: "느긋한", woman: false, base: "M1", cloud: "Umbriel" },
+  { id: "Zubenelgenubi", name: "규호", trait: "편안한", woman: false, base: "M1", cloud: "Zubenelgenubi" },
 ];
 export const isVoice = (id: unknown) => VOICES.some((v) => v.id === id);
 // 목소리 미리 듣기·글 다시 듣기는 한 번에 하나만: 듣던 소리가 있으면 멈추고 새로 튼다 (여러 번 눌러도 겹치지 않게)
@@ -74,14 +104,28 @@ export function playOnly(url: string) {
 // 내 음성 설정 (각자 위 줄 TTS 버튼으로 고른다). 이 브라우저(localStorage)에 남기고, 글을 보낼 때마다 같이 보내서 바로 적용된다.
 // mode: "off" = 안 읽기("/글" 도 그냥 글), "always" = 내 글을 모두 읽기, "slash" = "/글" 만 읽기. voice: VOICES id
 export const TTS_MODES = ["off", "always", "slash"] as const;
-export type TtsSettings = { mode: (typeof TTS_MODES)[number]; voice: string };
+// slots: 설정 창의 네 칸에 넣어 둔 목소리. 칸마다 다른 목소리로 바꿔 끼울 수 있다 (room/tts.tsx)
+export type TtsSettings = { mode: (typeof TTS_MODES)[number]; voice: string; slots: string[] };
 const TTS_KEY = "dolive-tts";
+const SLOTS = VOICES.slice(0, 4).map((v) => v.id);
+// 저장된 네 칸. 모르는 목소리가 있거나 겹치거나 네 개가 아니면 처음 넷으로. 고른 목소리는 늘 네 칸 안에 있게 한다
+export function slotsOf(saved: unknown, voice: string): string[] {
+  const ok = Array.isArray(saved) && saved.length === SLOTS.length && saved.every(isVoice) && new Set(saved).size === saved.length;
+  const slots: string[] = ok ? [...saved] : [...SLOTS];
+  return slots.includes(voice) ? slots : [voice, ...slots.slice(1)];
+}
+// at 번째 칸에 id 를 넣는다. 이미 다른 칸에 있던 목소리면 두 칸이 서로 자리를 바꾼다 (같은 목소리가 두 칸에 있지 않게)
+export function swapSlot(slots: string[], at: number, id: string): string[] {
+  const from = slots.indexOf(id);
+  return slots.map((s, i) => (i === at ? id : i === from ? slots[at] : s));
+}
 export function savedTts(): TtsSettings {
   let s: Partial<TtsSettings> = {};
   try {
-    s = JSON.parse(localStorage.getItem(TTS_KEY) ?? "{}");
+    s = JSON.parse(localStorage.getItem(TTS_KEY) ?? "{}") ?? {};
   } catch {}
-  return { mode: TTS_MODES.includes(s.mode!) ? s.mode! : "slash", voice: isVoice(s.voice) ? s.voice! : VOICES[0].id };
+  const voice = isVoice(s.voice) ? s.voice! : VOICES[0].id;
+  return { mode: TTS_MODES.includes(s.mode!) ? s.mode! : "slash", voice, slots: slotsOf(s.slots, voice) };
 }
 export function saveTts(s: TtsSettings) {
   try {
